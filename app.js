@@ -893,7 +893,9 @@ async function handlePhoto(file) {
     }
   } catch (e) {
     const m = String((e && e.message) || e);
-    if (view.draft === d) view.photoErr = m.includes('missing_key') ? 'עוד לא הוגדר מפתח OpenAI בשרת' : m.includes('auth') ? 'צריך להתחבר מחדש' : m;
+    if (view.draft === d) view.photoErr = m.includes('missing_key') ? 'עוד לא הוגדר מפתח OpenAI בשרת'
+      : /credit|quota|billing/i.test(m) ? 'נגמר הקרדיט בחשבון OpenAI – צריך להוסיף קרדיט (הורה)'
+      : m.includes('auth') ? 'צריך להתחבר מחדש' : m;
   } finally {
     if (view.draft === d) { view.reading = false; render(); }
   }

@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
     const { image, mime } = await req.json();
     if (typeof image !== "string" || !image || image.length > 8_000_000) return json({ error: "bad_image" }, 400);
 
-    const model = Deno.env.get("OPENAI_MODEL") || "gpt-5-mini";
+    const model = Deno.env.get("OPENAI_MODEL") || "gpt-5.4-mini";
     const r = await fetch("https://api.openai.com/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
