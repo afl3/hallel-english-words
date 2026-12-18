@@ -172,3 +172,10 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .chip small.bad{color:var(--bad)}
 details.pw{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:12px 16px;margin-top:14px}
 details.pw summary{font-weight:700;cursor:pointer}
+
+.qr{display:flex;justify-content:center;margin:6px 0 10px}
+.qr svg{width:220px;height:220px;max-width:70vw;max-height:70vw;background:#fff;border-radius:14px}
+.paircode{font-size:44px;font-weight:800;letter-spacing:6px;margin:4px 0}
+.paircode-in{font-size:32px;letter-spacing:8px}
+a.btn{display:block;text-align:center;text-decoration:none;color:inherit}
+a.btn.primary{color:#fff}

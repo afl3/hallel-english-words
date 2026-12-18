@@ -569,28 +569,87 @@ const daysAgoText = t => {
 };
 
 V.account = () => `
-  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">☁️ סנכרון בין מכשירים</span></div>
+  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">☁️ חיבור המכשיר למשפחה</span></div>
   ${!sb ? '<div class="notice">אין כרגע חיבור לשרת. אפשר להמשיך לתרגל – הכול נשמר במכשיר.</div>' : user ? `
     <div class="card" style="align-items:stretch;text-align:right">
-      <span class="mini">מחובר עם</span>
-      <b dir="ltr" style="text-align:left">${esc(user.email || '')}</b>
+      <b>✅ המכשיר הזה מחובר למשפחה</b>
+      <span class="mini">חשבון: <span dir="ltr">${esc(user.email || '')}</span></span>
       <span class="syncbadge ${syncState}">${syncLabel()}</span>
     </div>
+    <button class="btn primary wide" data-act="pairNew">📱 חיבור מכשיר חדש</button>
     <button class="btn wide" data-act="syncNow">🔄 סנכרון עכשיו</button>
-    <button class="btn ghost danger wide" data-act="logout">התנתקות מהמכשיר הזה</button>` : `
-    <p>נכנסים פעם אחת בכל מכשיר (טלפון, מחשב), ואז המילים, המטבעות והמדבקות של כל הילדים מופיעים בכל מקום.</p>
-    <label class="lbl">המייל של ההורה</label>
-    <input class="inp" id="email" type="email" dir="ltr" autocomplete="email" inputmode="email" value="${esc(view.email || '')}" placeholder="name@example.com">
-    ${view.sent ? `<div class="fb good">📬 ${esc(view.sentMsg || 'שלחנו קישור כניסה')}<br><span dir="ltr">${esc(view.sent)}</span></div>` : ''}
-    <button class="btn primary wide" data-act="sendLink">📧 שלחו לי קישור כניסה</button>
-    <details class="pw" ${view.pwOpen ? 'open' : ''}>
-      <summary>או כניסה עם סיסמה</summary>
-      <p class="hint">מומלץ אם האפליקציה נוספה למסך הבית באייפון – שם קישור מהמייל נפתח בספארי ולא באפליקציה.</p>
-      <label class="lbl">סיסמה</label>
-      <input class="inp" id="pw" type="password" dir="ltr" autocomplete="current-password">
-      <div class="row"><button class="btn" data-act="pwLogin">כניסה</button><button class="btn ghost" data-act="pwSignup">יצירת חשבון חדש</button></div>
+    <button class="btn ghost danger wide" data-act="logout">ניתוק המכשיר הזה</button>` : `
+    <p>כשהמכשיר מחובר, המילים, המטבעות והמדבקות של כל הילדים זהים בכל המכשירים בבית.</p>
+    <div class="qcard">
+      <p class="prompt">🔑 מקלידים קוד חיבור</p>
+      <p class="hint">את הקוד מקבלים במכשיר שכבר מחובר:<br>מסך הורה ← 📱 חיבור מכשיר חדש</p>
+      <input class="inp answer paircode-in" id="paircode" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="one-time-code" dir="ltr" placeholder="······">
+      <button class="btn primary wide" data-act="redeemCode">חיבור</button>
+    </div>
+    <details class="pw" ${view.sent ? 'open' : ''}>
+      <summary>זה המכשיר הראשון של המשפחה? כניסה עם מייל</summary>
+      <label class="lbl">המייל של ההורה</label>
+      <input class="inp" id="email" type="email" dir="ltr" autocomplete="email" inputmode="email" value="${esc(view.email || '')}" placeholder="name@example.com">
+      ${view.sent ? `<div class="fb good">📬 ${esc(view.sentMsg || 'שלחנו קישור כניסה')}<br><span dir="ltr">${esc(view.sent)}</span></div>` : ''}
+      <button class="btn wide" data-act="sendLink">📧 שלחו לי קישור כניסה</button>
     </details>`}
   ${view.err ? `<div class="notice">${esc(view.err)}</div>` : ''}`;
+AFTER.account = () => { const el = document.getElementById('paircode'); if (el && !('ontouchstart' in window)) el.focus(); };
+
+let pairTimer = null;
+function qrSvg(text) {
+  try { const q = qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); }
+  catch (e) { return ''; }
+}
+const pairLink = code => APP_URL + '?pair=' + code;
+function pairLeftText() {
+  const left = Math.max(0, Math.round((view.until - Date.now()) / 1000));
+  return left ? `תקף עוד ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} · לחיבור של מכשיר אחד` : 'הקוד פג תוקף – יוצרים קוד חדש';
+}
+V.pairing = () => {
+  const code = view.code || '', link = pairLink(code);
+  const wa = 'https://wa.me/?text=' + encodeURIComponent(`לחיבור אפליקציית המילים למשפחה – לוחצים על הקישור:\n${link}\n\nאו פותחים את האפליקציה ומקלידים את הקוד: ${code}\n(תקף ל-10 דקות)`);
+  return `
+  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">📱 חיבור מכשיר חדש</span></div>
+  <div class="qcard">
+    <p class="prompt">במכשיר החדש סורקים במצלמה</p>
+    <div class="qr">${qrSvg(link)}</div>
+    <p class="mini">או פותחים בו את האפליקציה ← "☁️ חיבור לסנכרון" ומקלידים:</p>
+    <div class="paircode" dir="ltr">${esc(code.slice(0, 3))} ${esc(code.slice(3))}</div>
+    <p class="mini" id="pairLeft">${pairLeftText()}</p>
+    <a class="btn primary wide wa" href="${wa}" target="_blank" rel="noopener">💬 שליחה בוואטסאפ</a>
+    <button class="btn wide" data-act="pairNew">🔄 קוד חדש</button>
+  </div>
+  <p class="hint">כל קוד מחבר מכשיר אחד בלבד. למכשיר נוסף יוצרים קוד חדש.</p>`;
+};
+AFTER.pairing = () => {
+  clearInterval(pairTimer);
+  pairTimer = setInterval(() => {
+    if (view.name !== 'pairing') { clearInterval(pairTimer); return; }
+    const el = document.getElementById('pairLeft'); if (el) el.textContent = pairLeftText();
+    if (Date.now() > view.until) clearInterval(pairTimer);
+  }, 1000);
+};
+let redeeming = false;
+async function redeemCode(code) {
+  code = String(code || '').replace(/\D/g, '');
+  if (code.length !== 6) return toast('הקוד הוא 6 ספרות');
+  if (!sb) return toast('אין חיבור לשרת');
+  if (redeeming) return;
+  redeeming = true;
+  try { await doRedeem(code); } finally { redeeming = false; }
+}
+async function doRedeem(code) {
+  toast('מחבר…');
+  const { data: res, error } = await sb.functions.invoke('pair', { body: { action: 'redeem', code } });
+  if (error || !res || !res.token_hash) {
+    let e = ''; try { e = (await error.context.json()).error; } catch (x) { /* ignore */ }
+    return toast(e === 'too_many' ? 'יותר מדי ניסיונות – נסו שוב בעוד כמה דקות' : 'הקוד לא נכון או שפג תוקפו');
+  }
+  const { error: ve } = await sb.auth.verifyOtp({ token_hash: res.token_hash, type: 'email' });
+  if (ve) return toast('החיבור נכשל – בקשו קוד חדש');
+  toast('המכשיר חובר למשפחה! ☁️');
+}
 
 function pinView() {
   const setting = !data.family.pin || view.changing;
@@ -634,6 +693,7 @@ V.parent = () => {
   return `
   <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">👨‍👩‍👧 מסך הורה</span></div>
   <div class="row center"><button class="syncbadge ${syncState}" data-act="account">${syncLabel()}</button></div>
+  ${user ? '<button class="btn primary wide" data-act="pairNew">📱 חיבור מכשיר חדש</button>' : '<button class="btn primary wide" data-act="account">☁️ חיבור המכשיר הזה למשפחה</button>'}
   <div class="lists" style="margin-top:12px">${data.profiles.map(kidCard).join('')}</div>
   <div class="row">
     <button class="btn ghost" data-act="changePin">🔑 שינוי קוד הורה</button>
@@ -659,21 +719,15 @@ const A = {
     else { view.sent = email; view.sentMsg = 'שלחנו קישור כניסה. פותחים את המייל במכשיר הזה ולוחצים על הקישור.'; }
     render();
   },
-  async pwLogin() {
-    const email = readEmail(), pw = (document.getElementById('pw') || {}).value || '';
-    if (!email || !pw) return toast('צריך מייל וסיסמה');
-    const { error } = await sb.auth.signInWithPassword({ email, password: pw });
-    if (error) { view.err = /invalid/i.test(error.message) ? 'המייל או הסיסמה לא נכונים' : 'הכניסה נכשלה: ' + error.message; view.pwOpen = true; render(); }
+  async pairNew() {
+    if (!sb || !user) return toast('צריך שהמכשיר הזה יהיה מחובר');
+    const from = view.name === 'pairing' ? view.from : view.name;
+    toast('יוצר קוד…');
+    const { data: res, error } = await sb.functions.invoke('pair', { body: { action: 'create' } });
+    if (error || !res || !res.code) return toast('לא הצלחתי ליצור קוד – נסו שוב');
+    go('pairing', { from, code: res.code, until: Date.now() + (res.expires_in || 600) * 1000 });
   },
-  async pwSignup() {
-    const email = readEmail(), pw = (document.getElementById('pw') || {}).value || '';
-    if (!email || pw.length < 6) return toast('צריך מייל וסיסמה של 6 תווים לפחות');
-    const { data: d, error } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: APP_URL } });
-    view.pwOpen = true;
-    if (error) view.err = 'יצירת החשבון נכשלה: ' + error.message;
-    else if (!d.session) { view.sent = email; view.sentMsg = 'שלחנו מייל אישור. מאשרים בקישור, חוזרים לכאן ונכנסים עם הסיסמה.'; }
-    render();
-  },
+  redeemCode() { redeemCode((document.getElementById('paircode') || {}).value); },
   async logout() { await sb.auth.signOut(); parentUnlocked = false; toast('התנתקת – הנתונים נשארו במכשיר'); go('profiles'); },
   syncNow() { pull(true); },
   pinSubmit() {
@@ -690,6 +744,7 @@ const A = {
   },
   changePin() { view.changing = true; render(); },
   back() {
+    if (view.name === 'pairing') return go(view.from === 'account' ? 'account' : 'parent', { from: 'parent' });
     if (view.name === 'account') return go(view.from === 'parent' ? 'parent' : 'profiles');
     if (view.name === 'parent') { view.changing = false; return go('profiles'); }
     if (view.name === 'editList') return view.draft.id ? go('list', { pid: view.pid, lid: view.draft.id }) : go('home', { pid: view.pid });
@@ -835,6 +890,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'ans' && view.s) { view.s.q.typed = el.value; return; }
   if (el.id === 'email') { view.email = el.value; return; }
+  if (el.id === 'paircode') { el.value = el.value.replace(/\D/g, '').slice(0, 6); if (el.value.length === 6) redeemCode(el.value); return; }
   const field = el.dataset && el.dataset.field;
   if (!field || !view.draft) return;
   if (el.dataset.i != null) view.draft.words[+el.dataset.i][field] = el.value;
@@ -849,6 +905,7 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'ans' && view.s && !view.s.answered) { e.preventDefault(); A.checkDict(); return; }
   if (e.target.id === 'pin' || e.target.id === 'pin2') { e.preventDefault(); A.pinSubmit(); return; }
+  if (e.target.id === 'paircode') { e.preventDefault(); A.redeemCode(); return; }
   if (view.name === 'editList' && e.target.dataset && e.target.dataset.field === 'he') {
     const i = +e.target.dataset.i;
     if (i === view.draft.words.length - 1) { e.preventDefault(); A.addRow(); }
@@ -914,7 +971,7 @@ try {
 if (!sb) syncState = 'local';
 
 function syncLabel() {
-  return { off: '☁️ חיבור לסנכרון בין מכשירים', local: '📱 נשמר רק במכשיר', syncing: '🔄 מסנכרן…', ok: '☁️ מסונכרן', error: '⚠️ אין חיבור – נשמר במכשיר' }[syncState] || '';
+  return { off: '☁️ חיבור לסנכרון', local: '📱 נשמר רק במכשיר', syncing: '🔄 מסנכרן…', ok: '☁️ מסונכרן', error: '⚠️ אין חיבור – נשמר במכשיר' }[syncState] || '';
 }
 function setSync(st) {
   syncState = st;
@@ -1030,10 +1087,17 @@ async function push() {
   }
 }
 
+let PAIR_FROM_URL = (new URLSearchParams(location.search).get('pair') || '').replace(/\D/g, '');
+if (PAIR_FROM_URL) { try { history.replaceState(null, '', location.pathname); } catch (e) { /* ignore */ } }
 if (sb) {
   sb.auth.onAuthStateChange((event, session) => {
     const was = user;
     user = session ? session.user : null;
+    if (PAIR_FROM_URL && event === 'INITIAL_SESSION') {
+      const c = PAIR_FROM_URL; PAIR_FROM_URL = '';
+      if (user) setTimeout(() => toast('המכשיר הזה כבר מחובר למשפחה ☁️'), 300);
+      else setTimeout(() => redeemCode(c), 0);
+    }
     if (!user) { setSync('off'); return; }
     if (!was) {
       setTimeout(() => pull(), 0);
