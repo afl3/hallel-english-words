@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#ffb38a"/>
+  <g fill="#fff6ee">
+    <ellipse cx="256" cy="330" rx="92" ry="80"/>
+    <ellipse cx="150" cy="218" rx="40" ry="52"/>
+    <ellipse cx="216" cy="150" rx="40" ry="54"/>
+    <ellipse cx="296" cy="150" rx="40" ry="54"/>
+    <ellipse cx="362" cy="218" rx="40" ry="52"/>
+  </g>
+  <text x="256" y="356" font-family="Arial, sans-serif" font-size="70" font-weight="700" text-anchor="middle" fill="#e2703a">ABC</text>
+</svg>
