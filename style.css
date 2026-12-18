@@ -147,7 +147,8 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .chip{background:#fff;border-radius:999px;padding:6px 14px;font-weight:700;box-shadow:var(--shadow)}
 
 .album{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
-.album div{aspect-ratio:1;border-radius:14px;background:#fff;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;font-size:30px}
+.album div,.album button{aspect-ratio:1;border-radius:14px;background:#fff;box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;font-size:28px;padding:0;min-width:0}
+.album button.me{background:var(--lemon);outline:3px solid #f0b429}
 .album div.no{background:#f3ebe4;color:#cdbdb2;font-size:20px;box-shadow:none}
 .reveal{font-size:120px;text-align:center;animation:pop .5s ease}
 
@@ -179,3 +180,8 @@ details.pw summary{font-weight:700;cursor:pointer}
 .paircode-in{font-size:32px;letter-spacing:8px}
 a.btn{display:block;text-align:center;text-decoration:none;color:inherit}
 a.btn.primary{color:#fff}
+
+.learned{display:block;margin-top:6px;color:#b7791f;font-size:17px;animation:pop .5s ease}
+.whobtn{text-align:right;font-weight:700;font-size:19px;flex:1;padding:6px 8px;border-radius:14px}
+.whobtn small{font-size:14px;opacity:.7}
+.album{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}

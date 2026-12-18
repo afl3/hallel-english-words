@@ -3,10 +3,15 @@
 
 const STORE_KEY = 'hillel-words-v1';
 const AVATARS = ['🦊','🐼','🐯','🐨','🦁','🐰','🐻','🐸','🐵','🦄','🐧','🐶','🐱','🐹'];
-const STICKERS = ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦉','🐺','🐴','🦄','🐝','🦋','🐌','🐞','🐢','🦖','🐙','🦀','🐠','🐬','🐳','🦈','🦒','🦘','🦔','🦥','🦦','🦩','🐘','🦛','🦜','🐿️','🦓','🐪','🦚'];
-const STICKER_PRICE = 30;
-const KNOWN_AT = 3;          // כמה תשובות נכונות ברצף כדי שמילה תיחשב "למדתי"
-const COIN_FIRST = 10, COIN_RETRY = 5, COIN_SAY = 3, COIN_FINISH = 20;
+const STICKERS = ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦉','🐺','🐴','🦄','🐝','🦋','🐌','🐞','🐢','🦖','🐙','🦀','🐠','🐬','🐳','🦈','🦒','🦘','🦔','🦥','🦦','🦩','🐘','🦛','🦜','🐿️','🦓','🐪','🦚','🐤','🐣','🐥','🦅','🦇','🐗','🐛','🐜','🦗','🐍','🦎','🦕','🦑','🦐','🦞','🐡','🐟','🐋','🐊','🐅','🐆','🦍','🦧','🦏','🐫','🐃','🐂','🐄','🐎','🐖','🐏','🐑','🦙','🐐','🦌','🐕','🐩','🐈','🐓','🦃','🦢','🕊️','🐇','🦝','🦨','🦡','🦫','🦭','🐉','🐲','🦬','🦣'];
+// מדבקה: מתחילה ב-100, מתייקרת ב-10 אחרי כל קנייה, תקרה 300
+const STICKER_BASE = 100, STICKER_STEP = 10, STICKER_MAX = 300;
+const stickerPrice = p => Math.min(STICKER_MAX, STICKER_BASE + STICKER_STEP * p.stickers.length);
+const KNOWN_AT = 3;          // תשובות נכונות ברצף כדי שמילה תיחשב "נלמדה" – ובשני ימים שונים לפחות
+const KNOWN_DAYS = 2;
+const COIN_FIRST = 10, COIN_RETRY = 5, COIN_KNOWN = 3, COIN_SAY = 1, COIN_LEARNED = 15;
+const finishBonus = n => Math.min(20, 2 * n);   // בונוס סיום: 2 למילה, עד 20
+const STREAK_BONUS = n => n === 3 ? 30 : n === 7 ? 100 : n === 14 ? 250 : (n > 14 && (n - 14) % 7 === 0) ? 100 : 0;
 const PRAISE = ['כל הכבוד!','מעולה!','יש!','אלופים!','וואו!','מדהים!','בול!','סחתיין!'];
 const CHEERS = ['🎉','⭐','🌟','🦄','🐼','🦊','🐯','✨'];
 
@@ -73,16 +78,22 @@ function utter(text, lang, slow) {
   else { u.lang = 'en-US'; if (enVoice) u.voice = enVoice; u.rate = slow ? 0.5 : 0.85; }
   return u;
 }
-function speak(text, slow = false) {
+function speak(text, slow = false, onend = null) {
   if (!canSpeak || !text) return;
   speechSynthesis.cancel();
-  speechSynthesis.speak(utter(text, 'en', slow));
+  const u = utter(text, 'en', slow);
+  if (onend) { u.onend = onend; setTimeout(onend, 3500); }   // גיבוי לדפדפנים שלא מדווחים על סיום
+  speechSynthesis.speak(u);
 }
 // items: [[text, 'he'|'en'], ...] – נאמרים ברצף
 function speakSeq(items) {
   if (!canSpeak) return;
   speechSynthesis.cancel();
-  items.filter(x => x && x[0]).forEach(([t, l]) => speechSynthesis.speak(utter(t, l)));
+  items.filter(x => x && x[0]).forEach(([t, l, cb]) => {
+    const u = utter(t, l);
+    if (cb) { u.onend = cb; setTimeout(cb, 6000); }
+    speechSynthesis.speak(u);
+  });
 }
 
 /* ---------- data ---------- */
@@ -124,7 +135,11 @@ persist();
 
 const cur = () => data.profiles.find(p => p.id === view.pid);
 const curList = () => { const p = cur(); return p && p.lists.find(l => l.id === view.lid); };
-const isKnown = (p, en) => ((p.stats[norm(en)] || {}).s || 0) >= KNOWN_AT;
+const isKnown = (p, en) => {
+  const st = p.stats[norm(en)];
+  if (!st || (st.s || 0) < KNOWN_AT) return false;
+  return !st.days || st.days.length >= KNOWN_DAYS;   // מילים ישנות בלי מעקב ימים נשארות "נלמדו"
+};
 function allWords(p) {
   const m = new Map();
   p.lists.forEach(l => l.words.forEach(w => { if (!m.has(norm(w.en))) m.set(norm(w.en), w); }));
@@ -134,14 +149,18 @@ const knownCount = p => allWords(p).filter(w => isKnown(p, w.en)).length;
 const streakNow = p => (p.streak.last === dayStr() || p.streak.last === yesterdayStr()) ? p.streak.count : 0;
 function bumpStreak(p) {
   const t = dayStr();
-  if (p.streak.last === t) return;
+  if (p.streak.last === t) return 0;
   p.streak.count = p.streak.last === yesterdayStr() ? p.streak.count + 1 : 1;
   p.streak.last = t;
+  const b = STREAK_BONUS(p.streak.count);
+  p.coins += b;
+  return b;
 }
 function record(p, en, ok) {
   const k = norm(en);
-  const s = p.stats[k] || (p.stats[k] = { c: 0, w: 0, s: 0 });
-  if (ok) { s.c++; s.s++; } else { s.w++; s.s = 0; }
+  const st = p.stats[k] || (p.stats[k] = { c: 0, w: 0, s: 0, days: [] });
+  if (ok) { if (!st.days) st.days = st.s >= KNOWN_AT ? ['legacy'] : []; st.c++; st.s++; if (!st.days.includes(dayStr())) st.days = [...st.days, dayStr()].slice(-KNOWN_DAYS); }
+  else { st.w++; st.s = 0; st.days = []; }
 }
 
 /* ---------- router ---------- */
@@ -156,7 +175,7 @@ function render() { $app.innerHTML = (V[view.name] || V.profiles)(); if (AFTER[v
 const topBar = (p, back = 'back') => `
   <div class="topbar">
     <button class="icon" data-act="${back}" aria-label="חזרה">→</button>
-    <span class="who">${p.avatar} ${esc(p.name)}</span>
+    ${view.name === 'home' ? `<button class="who whobtn" data-act="pickMe" aria-label="החלפת דמות">${p.avatar} ${esc(p.name)} <small>🎭</small></button>` : `<span class="who">${p.avatar} ${esc(p.name)}</span>`}
     <span class="coins">🪙 ${p.coins}</span>
   </div>`;
 
@@ -200,7 +219,7 @@ V.profileEdit = () => {
   <label class="lbl">שם</label>
   <input class="inp" data-field="name" value="${esc(d.name)}" placeholder="השם">
   <label class="lbl">בוחרים חיה</label>
-  <div class="avatars">${AVATARS.map(a => `<button class="${a === d.avatar ? 'on' : ''}" data-act="pickAvatar" data-a="${a}">${a}</button>`).join('')}</div>
+  <div class="avatars">${[...new Set([...AVATARS, ...((data.profiles.find(x => x.id === d.id) || {}).stickers || [])])].map(a => `<button class="${a === d.avatar ? 'on' : ''}" data-act="pickAvatar" data-a="${a}">${a}</button>`).join('')}</div>
   <label class="check" style="margin-top:16px"><input type="checkbox" id="readHe" ${d.readHe ? 'checked' : ''}> 🔈 להקריא את ההוראות בעברית</label>
   ${canSpeak && !heVoice ? '<p class="hint">ייתכן שבמכשיר הזה אין קול עברי, ואז ההקראה בעברית לא תישמע.</p>' : ''}
   <button class="btn primary wide" data-act="saveProfile">💾 שמירה</button>
@@ -232,6 +251,17 @@ V.home = () => {
     <button class="card feature" data-act="stickers">🎁<b>אלבום המדבקות</b><span class="mini">${p.stickers.length}/${STICKERS.length}</span></button>
     <div class="card feature soon" aria-disabled="true">🏆<b>תרגול ה-1000</b><span>בקרוב!</span></div>
   </div>`;
+};
+
+V.avatarPick = () => {
+  const p = cur();
+  const opts = [...new Set([...AVATARS, ...p.stickers])];
+  return `
+  ${topBar(p)}
+  <h2>🎭 בוחרים דמות</h2>
+  <p class="mini">אפשר לבחור כל חיה מהרשימה או כל מדבקה שאספת באלבום.</p>
+  <div class="album">${opts.map(a => `<button class="${a === p.avatar ? 'me' : ''}" data-act="useAvatar" data-a="${a}">${a}</button>`).join('')}</div>
+  <button class="btn wide" data-act="stickers" style="margin-top:16px">🎁 לאלבום המדבקות</button>`;
 };
 
 V.editList = () => {
@@ -389,10 +419,16 @@ function answer(ok) {
   const s = view.s, p = cur(), item = s.queue[s.idx];
   if (s.answered) return;
   s.answered = true; s.ok = ok;
+  const wasKnown = isKnown(p, item.en);
   record(p, item.en, ok);
+  s.learnedNow = false;
   if (ok) {
-    const gain = item.retry ? COIN_RETRY : COIN_FIRST;
+    const gain = wasKnown ? COIN_KNOWN : item.retry ? COIN_RETRY : COIN_FIRST;
     s.gain = gain; s.coins += gain; p.coins += gain;
+    if (!wasKnown && isKnown(p, item.en)) {
+      s.learnedNow = true; s.coins += COIN_LEARNED; p.coins += COIN_LEARNED;
+      s.learned = (s.learned || 0) + 1;
+    }
     if (!item.retry) s.firstTry++;
     soundGood(); cheer();
     if (p.readHe) setTimeout(() => speakSeq([[pick(PRAISE), 'he']]), 300);
@@ -416,8 +452,9 @@ function nextQ() {
 
 function finish() {
   const s = view.s, p = cur();
-  p.coins += COIN_FINISH; s.coins += COIN_FINISH;
-  bumpStreak(p);
+  s.finishBonus = finishBonus(s.total);
+  p.coins += s.finishBonus; s.coins += s.finishBonus;
+  s.streakBonus = bumpStreak(p); s.coins += s.streakBonus;
   const l = curList();
   p.log.push({ t: Date.now(), mode: s.mode, list: l ? l.name : '', total: s.total, first: s.firstTry });
   if (p.log.length > 300) p.log = p.log.slice(-300);
@@ -486,13 +523,14 @@ V.session = () => {
       <div class="bigword" dir="ltr">${esc(item.en)}</div>
       ${item.he ? `<p class="meaning">${esc(item.he)}</p>` : ''}
       ${speakRow}
-      <button class="btn primary wide" data-act="said">🎤 אמרתי!</button>`;
+      <button class="btn primary wide" id="saidBtn" data-act="said" ${q.heard || !canSpeak ? '' : 'disabled'}>🎤 אמרתי!</button>
+      ${q.heard || !canSpeak ? '' : '<p class="mini">קודם מקשיבים 👂</p>'}`;
   }
 
   let fb = '';
   if (s.answered) {
     fb = s.ok
-      ? `<div class="fb good">${pick(PRAISE)} +${s.gain} 🪙</div>`
+      ? `<div class="fb good">${pick(PRAISE)} +${s.gain} 🪙${s.learnedNow ? `<span class="learned">⭐ המילה נלמדה! +${COIN_LEARNED} 🪙</span>` : ''}</div>`
       : `<div class="fb bad">כמעט! ככה כותבים:
            <span class="correctword">${q.kind === 'dict' ? diffHtml(q.typed, item.en) : q.kind === 'build' ? diffHtml(builtWord(q), item.en) : esc(q.kind === 'mean' && q.dirEnHe ? item.he : item.en)}</span>
            <span class="mini">המילה תחזור שוב בסוף 🔁</span></div>`;
@@ -513,8 +551,9 @@ AFTER.session = () => {
   if (!s.answered && s.spoken !== s.idx) {
     s.spoken = s.idx;
     const needs = s.mode !== 'meanings' || s.q.dirEnHe;
-    if (cur().readHe) speakSeq([[s.promptText, 'he'], needs ? [item.en, 'en'] : [item.he, 'he']]);
-    else if (needs) speak(item.en);
+    const onHeard = s.q.kind === 'say' ? markHeard : null;
+    if (cur().readHe) speakSeq([[s.promptText, 'he'], needs ? [item.en, 'en', onHeard] : [item.he, 'he']]);
+    else if (needs) speak(item.en, false, onHeard);
   }
   const ans = document.getElementById('ans');
   if (ans && !s.answered) { ans.focus(); const v = ans.value; ans.value = ''; ans.value = v; }
@@ -522,6 +561,11 @@ AFTER.session = () => {
   if (nb) nb.focus({ preventScroll: true });
 };
 
+function nextStreakHint(p) {
+  const n = streakNow(p);
+  for (let k = n + 1; k <= n + 7; k++) { const b = STREAK_BONUS(k); if (b) return `<p class="mini">עוד ${k - n} ${k - n === 1 ? 'יום' : 'ימים'} ברצף ← בונוס ${b} 🪙</p>`; }
+  return '';
+}
 V.summary = () => {
   const p = cur(), s = view.s;
   const say = s.mode === 'pronunciation';
@@ -532,8 +576,10 @@ V.summary = () => {
     <div class="bigemoji">${stars}</div>
     <h2>${ratio === 1 || say ? 'מושלם! ' : ''}סיימנו ${MODE_NAMES[s.mode]}!</h2>
     ${say ? `<p>תרגלנו ${s.total} מילים בקול 🗣️</p>` : `<p><b>${s.firstTry}</b> מתוך <b>${s.total}</b> נכונות כבר בפעם הראשונה</p>`}
-    <p>🪙 +${s.coins} מטבעות (כולל ${COIN_FINISH} בונוס סיום)</p>
-    <p>🔥 ${streakNow(p)} ימים ברצף</p>
+    <p>🪙 +${s.coins} מטבעות (כולל ${s.finishBonus} בונוס סיום)</p>
+    ${s.learned ? `<p>⭐ ${s.learned} מילים חדשות נלמדו!</p>` : ''}
+    <p>🔥 ${streakNow(p)} ימים ברצף${s.streakBonus ? ` · <b>בונוס רצף +${s.streakBonus} 🪙</b>` : ''}</p>
+    ${nextStreakHint(p)}
     ${s.wrong.length ? `
       <h3>מילים לחזור עליהן</h3>
       <div class="chips" dir="ltr">${s.wrong.map(w => `<span class="chip">${esc(w.en)}</span>`).join('')}</div>
@@ -548,16 +594,26 @@ V.summary = () => {
 V.stickers = () => {
   const p = cur();
   const left = STICKERS.filter(x => !p.stickers.includes(x));
+  const price = stickerPrice(p);
   return `
   ${topBar(p)}
   <h2>🎁 אלבום המדבקות</h2>
-  <p class="mini">כל מדבקת הפתעה עולה ${STICKER_PRICE} מטבעות. אוספים את כל ${STICKERS.length} החיות!</p>
+  <p class="mini">אוספים את כל ${STICKERS.length} החיות! כל מדבקה מתייקרת קצת (עד ${STICKER_MAX} 🪙).<br>נוגעים במדבקה שכבר יש ← היא הופכת לדמות שלי.</p>
   ${view.got ? `<div class="reveal">${view.got}</div><p style="text-align:center;font-weight:700">מדבקה חדשה באלבום!</p>` : ''}
-  <button class="btn primary wide" data-act="buySticker" ${p.coins < STICKER_PRICE || !left.length ? 'disabled' : ''}>
-    ${left.length ? (p.coins < STICKER_PRICE ? `צריך עוד ${STICKER_PRICE - p.coins} 🪙 למדבקה הבאה` : `מדבקת הפתעה · ${STICKER_PRICE} 🪙`) : 'אספת את כולן! 🏆'}
+  <button class="btn primary wide" data-act="buySticker" ${p.coins < price || !left.length ? 'disabled' : ''}>
+    ${left.length ? (p.coins < price ? `צריך עוד ${price - p.coins} 🪙 למדבקה הבאה (${price})` : `מדבקת הפתעה · ${price} 🪙`) : 'כל האלבום נאסף! 🏆'}
   </button>
-  <div class="album">${STICKERS.map(x => p.stickers.includes(x) ? `<div>${x}</div>` : '<div class="no">?</div>').join('')}</div>`;
+  ${view.got ? `<button class="btn wide" data-act="useAvatar" data-a="${view.got}">${view.got} להפוך לדמות שלי</button>` : ''}
+  <p class="mini" style="text-align:center">${p.stickers.length}/${STICKERS.length} באלבום</p>
+  <div class="album">${STICKERS.map(x => p.stickers.includes(x) ? `<button class="${x === p.avatar ? 'me' : ''}" data-act="useAvatar" data-a="${x}">${x}</button>` : '<div class="no">?</div>').join('')}</div>`;
 };
+
+function markHeard() {
+  const s = view.s;
+  if (view.name !== 'session' || !s || !s.q || s.q.kind !== 'say' || s.q.heard) return;
+  s.q.heard = true;
+  const b = document.getElementById('saidBtn'); if (b) { b.disabled = false; const h = b.nextElementSibling; if (h && h.classList.contains('mini')) h.remove(); }
+}
 
 /* ---------- account / parent ---------- */
 let parentUnlocked = false;
@@ -672,7 +728,7 @@ function kidCard(p) {
   const tot = graded.reduce((a, x) => a + x.total, 0), first = graded.reduce((a, x) => a + x.first, 0);
   const acc = tot ? Math.round(first / tot * 100) : null;
   const modes = Object.keys(MODE_NAMES).map(m => [m, wk.filter(x => x.mode === m).length]).filter(x => x[1]);
-  const hard = Object.entries(p.stats).filter(([, v]) => v.w > 0 && v.s < KNOWN_AT)
+  const hard = Object.entries(p.stats).filter(([k, v]) => v.w > 0 && !isKnown(p, k))
     .sort((a, b) => (b[1].w - b[1].c * 0.5) - (a[1].w - a[1].c * 0.5)).slice(0, 6);
   return `
   <div class="card kid">
@@ -702,7 +758,7 @@ V.parent = () => {
 };
 
 /* ---------- actions ---------- */
-const BACK = { manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
+const BACK = { avatarPick: 'home', manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
 const A = {
 
   account() { go('account', { from: view.name }); },
@@ -810,9 +866,9 @@ const A = {
     }
     startSession(el.dataset.mode, ws);
   },
-  sayCur() { speak(view.s.queue[view.s.idx].en); },
+  sayCur() { speak(view.s.queue[view.s.idx].en, false, view.s.q.kind === 'say' ? markHeard : null); },
   sayPrompt() { speakSeq([[view.s.promptText, 'he']]); },
-  sayCurSlow() { speak(view.s.queue[view.s.idx].en, true); },
+  sayCurSlow() { speak(view.s.queue[view.s.idx].en, true, view.s.q.kind === 'say' ? markHeard : null); },
   hint() { view.s.q.hint = true; render(); },
   checkDict() {
     const s = view.s, item = s.queue[s.idx];
@@ -845,6 +901,7 @@ const A = {
   },
   said() {
     const s = view.s, p = cur();
+    if (canSpeak && !s.q.heard) return toast('קודם מקשיבים למילה 👂');
     p.coins += COIN_SAY; s.coins += COIN_SAY; s.firstTry++; save();
     soundGood(); nextQ();
   },
@@ -853,11 +910,19 @@ const A = {
   retryWrong() { const ws = view.s.wrong, mode = view.s.mode; view = { name: 'list', pid: view.pid, lid: view.lid }; startSession(mode, ws); },
   backToList() { go('list', { pid: view.pid, lid: view.lid, onlyNew: view.onlyNew }); },
   stickers() { go('stickers', { pid: view.pid, lid: view.lid, from: view.name }); },
+  useAvatar(el) {
+    const p = cur(); const a = el.dataset.a;
+    if (!a || (!p.stickers.includes(a) && !AVATARS.includes(a))) return;
+    p.avatar = a; save(); toast(`${a} זו הדמות החדשה שלך!`);
+    if (view.name === 'avatarPick') go('home', { pid: view.pid }); else render();
+  },
+  pickMe() { go('avatarPick', { pid: view.pid }); },
   buySticker() {
     const p = cur(), left = STICKERS.filter(x => !p.stickers.includes(x));
-    if (p.coins < STICKER_PRICE || !left.length) return;
+    const price = stickerPrice(p);
+    if (p.coins < price || !left.length) return;
     const got = pick(left);
-    p.coins -= STICKER_PRICE; p.stickers.push(got); save();
+    p.coins -= price; p.stickers.push(got); save();
     soundGood(); go('stickers', { pid: view.pid, lid: view.lid, from: view.from, got });
   }
 };
