@@ -56,7 +56,8 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .btn.wide{display:block;width:100%;margin:10px 0}
 .btn.ghost{background:#fff8f3}
 .btn.danger{color:var(--bad)}
-.btn.photo{display:flex;width:100%;justify-content:center;align-items:center;gap:8px;margin:12px 0;opacity:.6;background:#f7f1ec}
+.btn.photo{display:flex;width:100%;justify-content:center;align-items:center;gap:8px;margin:12px 0;background:var(--sky);color:#fff;box-shadow:0 6px 0 #4aa3d0;font-size:18px}
+.btn.photo:disabled{opacity:.75}
 .btn small,.soon span{font-size:12px;background:var(--lemon);color:var(--ink);border-radius:999px;padding:2px 8px;font-weight:700}
 .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .row.center{justify-content:center}

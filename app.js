@@ -241,7 +241,10 @@ V.editList = () => {
   <h2>${d.id ? 'עריכת רשימה' : 'רשימה חדשה'}</h2>
   <label class="lbl">שם הרשימה</label>
   <input class="inp" data-field="name" value="${esc(d.name)}" placeholder="למשל: הכתבה ליום ראשון">
-  <button class="btn photo" disabled>📷 צילום מהמחברת <small>בקרוב</small></button>
+  <button class="btn photo" data-act="photo" ${view.reading ? 'disabled' : ''}>${view.reading ? '🔍 קורא את המחברת… רגע' : '📷 צילום מהמחברת'}</button>
+  <input type="file" id="photoInput" accept="image/*" hidden>
+  ${d.fromPhoto ? '<div class="notice">📷 המילים נקראו מהתמונה. כדאי לעבור עליהן ולתקן לפני השמירה – זיהוי כתב יד יכול לטעות.</div>' : ''}
+  ${view.photoErr ? `<div class="notice">הקריאה מהתמונה נכשלה: <span dir="ltr">${esc(view.photoErr)}</span></div>` : ''}
   <div class="tabs">
     <button class="${d.tab === 'type' ? 'on' : ''}" data-act="tab" data-tab="type">⌨️ הקלדה</button>
     <button class="${d.tab === 'paste' ? 'on' : ''}" data-act="tab" data-tab="paste">📋 הדבקת רשימה</button>
@@ -643,6 +646,10 @@ const BACK = { manage: 'profiles', profileEdit: 'manage', home: 'profiles', edit
 const A = {
 
   account() { go('account', { from: view.name }); },
+  photo() {
+    if (!sb || !user) return toast('כדי לצלם צריך קודם להתחבר: מסך הורה ← חשבון וסנכרון');
+    const inp = document.getElementById('photoInput'); if (inp) inp.click();
+  },
   parent() { go('parent'); },
   async sendLink() {
     const email = readEmail(); if (!email) return;
@@ -836,6 +843,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'onlyNew') view.onlyNew = e.target.checked;
   if (e.target.id === 'readHe' && view.draft) view.draft.readHe = e.target.checked;
+  if (e.target.id === 'photoInput') { handlePhoto(e.target.files && e.target.files[0]); e.target.value = ''; }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
@@ -846,6 +854,50 @@ document.addEventListener('keydown', e => {
     if (i === view.draft.words.length - 1) { e.preventDefault(); A.addRow(); }
   }
 });
+
+/* ---------- photo → words ---------- */
+function fileToJpegB64(file, max = 1600) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image_decode')); };
+    img.src = url;
+  });
+}
+async function handlePhoto(file) {
+  if (!file || !view.draft) return;
+  const d = view.draft;
+  view.reading = true; view.photoErr = ''; render();
+  try {
+    const image = await fileToJpegB64(file);
+    const { data: res, error } = await sb.functions.invoke('read-words', { body: { image, mime: 'image/jpeg' } });
+    if (error) {
+      let detail = error.message;
+      try { const j = await error.context.json(); detail = j.error + (j.detail ? ': ' + j.detail : ''); } catch (e) { /* keep message */ }
+      throw new Error(detail);
+    }
+    const ws = ((res && res.words) || []).filter(w => w && w.en);
+    if (!ws.length) toast('לא מצאתי מילים בתמונה – נסו לצלם שוב, קרוב ובאור טוב');
+    else {
+      d.words = d.words.filter(w => w.en.trim() || w.he.trim()).concat(ws.map(w => ({ en: w.en, he: w.he || '' })));
+      d.tab = 'type'; d.fromPhoto = true;
+      toast(`נמצאו ${ws.length} מילים 🎉`);
+    }
+  } catch (e) {
+    const m = String((e && e.message) || e);
+    if (view.draft === d) view.photoErr = m.includes('missing_key') ? 'עוד לא הוגדר מפתח OpenAI בשרת' : m.includes('auth') ? 'צריך להתחבר מחדש' : m;
+  } finally {
+    if (view.draft === d) { view.reading = false; render(); }
+  }
+}
 
 /* ---------- sync (Supabase) ---------- */
 const SB_URL = 'https://txtdyynheirdztimqbkp.supabase.co';
