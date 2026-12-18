@@ -56,35 +56,71 @@ const soundBad = () => tone([330, 260], 0.16);
 
 /* ---------- speech ---------- */
 const canSpeak = 'speechSynthesis' in window;
-let enVoice = null;
+let enVoice = null, heVoice = null;
 function pickVoice() {
   if (!canSpeak) return;
-  const vs = speechSynthesis.getVoices().filter(v => /^en[-_]/i.test(v.lang));
+  const all = speechSynthesis.getVoices();
+  const vs = all.filter(v => /^en[-_]/i.test(v.lang));
   const pref = ['Samantha', 'Google US English', 'Microsoft Aria', 'Microsoft Jenny', 'Ava', 'Allison', 'Karen', 'Daniel'];
   enVoice = pref.map(p => vs.find(v => v.name.includes(p))).find(Boolean)
     || vs.find(v => /en[-_]US/i.test(v.lang)) || vs[0] || null;
+  heVoice = all.find(v => /^(he|iw)[-_]?/i.test(v.lang)) || null;
 }
 if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+function utter(text, lang, slow) {
+  const u = new SpeechSynthesisUtterance(text);
+  if (lang === 'he') { u.lang = 'he-IL'; if (heVoice) u.voice = heVoice; u.rate = 0.95; }
+  else { u.lang = 'en-US'; if (enVoice) u.voice = enVoice; u.rate = slow ? 0.5 : 0.85; }
+  return u;
+}
 function speak(text, slow = false) {
   if (!canSpeak || !text) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = 'en-US'; if (enVoice) u.voice = enVoice;
-  u.rate = slow ? 0.5 : 0.85;
-  speechSynthesis.speak(u);
+  speechSynthesis.speak(utter(text, 'en', slow));
+}
+// items: [[text, 'he'|'en'], ...] – נאמרים ברצף
+function speakSeq(items) {
+  if (!canSpeak) return;
+  speechSynthesis.cancel();
+  items.filter(x => x && x[0]).forEach(([t, l]) => speechSynthesis.speak(utter(t, l)));
 }
 
 /* ---------- data ---------- */
-function mkProfile(name, avatar) {
-  return { id: uid(), name, avatar, coins: 0, streak: { count: 0, last: null }, stickers: [], lists: [], stats: {} };
+function mkProfile(name, avatar, readHe = false) {
+  return { id: uid(), name, avatar, coins: 0, streak: { count: 0, last: null }, stickers: [], lists: [], stats: {}, log: [], readHe, updatedAt: 0 };
+}
+function fixProfile(p) {
+  p.coins = p.coins || 0; p.streak = p.streak || { count: 0, last: null };
+  p.stickers = p.stickers || []; p.lists = p.lists || []; p.stats = p.stats || {}; p.log = p.log || [];
+  if (p.readHe == null) p.readHe = p.name === 'יגל';
+  p.updatedAt = p.updatedAt || 0;
+  return p;
 }
 let data = null;
 try { data = JSON.parse(localStorage.getItem(STORE_KEY)); } catch (e) { data = null; }
 if (!data || !Array.isArray(data.profiles)) {
-  data = { profiles: [mkProfile('הלל', '🦊'), mkProfile('מיתר', '🐼'), mkProfile('יגל', '🐯')] };
+  data = { profiles: [mkProfile('הלל', '🦊'), mkProfile('מיתר', '🐼'), mkProfile('יגל', '🐯', true)] };
 }
-function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { toast('לא הצלחתי לשמור במכשיר'); } }
-save();
+data.profiles.forEach(fixProfile);
+data.deleted = data.deleted || [];      // ילדים שנמחקו וצריך לעדכן בענן
+data.dirty = data.dirty || [];          // ילדים שהשתנו ועוד לא עלו לענן
+data.family = data.family || { pin: null, updatedAt: 0 };
+data.familyDirty = !!data.familyDirty;
+
+const strip = p => { const { updatedAt, ...rest } = p; return rest; };
+const snapOf = p => JSON.stringify(strip(p));
+const snap = {};
+data.profiles.forEach(p => { snap[p.id] = snapOf(p); });
+function markDirty(id) { if (!data.dirty.includes(id)) data.dirty.push(id); }
+function persist() { try { localStorage.setItem(STORE_KEY, JSON.stringify(data)); } catch (e) { toast('לא הצלחתי לשמור במכשיר'); } }
+function resnap() { Object.keys(snap).forEach(k => delete snap[k]); data.profiles.forEach(p => { snap[p.id] = snapOf(p); }); }
+function save() {
+  const now = Date.now();
+  data.profiles.forEach(p => { const sn = snapOf(p); if (snap[p.id] !== sn) { snap[p.id] = sn; p.updatedAt = now; markDirty(p.id); } });
+  persist();
+  if (typeof schedulePush === 'function') schedulePush();
+}
+persist();
 
 const cur = () => data.profiles.find(p => p.id === view.pid);
 const curList = () => { const p = cur(); return p && p.lists.find(l => l.id === view.lid); };
@@ -110,7 +146,11 @@ function record(p, en, ok) {
 
 /* ---------- router ---------- */
 let view = { name: 'profiles' };
-function go(name, params = {}) { view = { ...params, name }; render(); window.scrollTo(0, 0); }
+const BUSY = ['session', 'editList', 'profileEdit'];
+function go(name, params = {}) {
+  view = { ...params, name }; render(); window.scrollTo(0, 0);
+  if (!BUSY.includes(name) && typeof pendingPull !== 'undefined' && pendingPull) pull();
+}
 function render() { $app.innerHTML = (V[view.name] || V.profiles)(); if (AFTER[view.name]) AFTER[view.name](); }
 
 const topBar = (p, back = 'back') => `
@@ -137,7 +177,11 @@ V.profiles = () => `
         <span class="mini">🪙 ${p.coins} · 🔥 ${streakNow(p)} · ⭐ ${knownCount(p)}</span>
       </button>`).join('')}
   </div>
-  <div class="row center"><button class="btn ghost" data-act="manage">✏️ עריכת הילדים</button></div>`;
+  <div class="row center">
+    <button class="btn ghost" data-act="manage">✏️ עריכת הילדים</button>
+    <button class="btn ghost" data-act="parent">👨‍👩‍👧 מסך הורה</button>
+  </div>
+  <div class="row center"><button class="syncbadge ${syncState}" data-act="${user ? 'parent' : 'account'}">${syncLabel()}</button></div>`;
 
 V.manage = () => `
   <div class="topbar"><button class="icon" data-act="back">→</button><span class="who">עריכת הילדים</span></div>
@@ -157,6 +201,8 @@ V.profileEdit = () => {
   <input class="inp" data-field="name" value="${esc(d.name)}" placeholder="השם">
   <label class="lbl">בוחרים חיה</label>
   <div class="avatars">${AVATARS.map(a => `<button class="${a === d.avatar ? 'on' : ''}" data-act="pickAvatar" data-a="${a}">${a}</button>`).join('')}</div>
+  <label class="check" style="margin-top:16px"><input type="checkbox" id="readHe" ${d.readHe ? 'checked' : ''}> 🔈 להקריא את ההוראות בעברית</label>
+  ${canSpeak && !heVoice ? '<p class="hint">ייתכן שבמכשיר הזה אין קול עברי, ואז ההקראה בעברית לא תישמע.</p>' : ''}
   <button class="btn primary wide" data-act="saveProfile">💾 שמירה</button>
   ${d.id && data.profiles.length > 1 ? `<button class="btn ghost danger wide" data-act="delProfile">${view.confirmDel ? 'בטוח? כל המילים וההתקדמות יימחקו. ללחוץ שוב' : '🗑️ מחיקת הפרופיל'}</button>` : ''}`;
 };
@@ -346,11 +392,12 @@ function answer(ok) {
     s.gain = gain; s.coins += gain; p.coins += gain;
     if (!item.retry) s.firstTry++;
     soundGood(); cheer();
+    if (p.readHe) setTimeout(() => speakSeq([[pick(PRAISE), 'he']]), 300);
   } else {
     if (!item.retry) { s.queue.push({ ...item, retry: true }); }
     if (!s.wrong.some(x => norm(x.en) === norm(item.en))) s.wrong.push({ en: item.en, he: item.he });
     soundBad();
-    setTimeout(() => speak(item.en), 350);
+    setTimeout(() => p.readHe ? speakSeq([['כמעט! ככה אומרים:', 'he'], [item.en, 'en']]) : speak(item.en), 350);
   }
   save(); render();
 }
@@ -367,7 +414,11 @@ function nextQ() {
 function finish() {
   const s = view.s, p = cur();
   p.coins += COIN_FINISH; s.coins += COIN_FINISH;
-  bumpStreak(p); save();
+  bumpStreak(p);
+  const l = curList();
+  p.log.push({ t: Date.now(), mode: s.mode, list: l ? l.name : '', total: s.total, first: s.firstTry });
+  if (p.log.length > 300) p.log = p.log.slice(-300);
+  save();
   go('summary', { pid: view.pid, lid: view.lid, onlyNew: view.onlyNew, s });
 }
 
@@ -381,12 +432,13 @@ function builtWord(q) { return q.chars.map((c, i) => q.slots.includes(i) ? (q.fi
 V.session = () => {
   const p = cur(), s = view.s, item = s.queue[s.idx], q = s.q;
   const pct = Math.round(s.idx / s.queue.length * 100);
+  const P = (t, deco = '') => { s.promptText = t; return `<p class="prompt">${esc(t)}${deco}${p.readHe ? ' <button class="saybtn" data-act="sayPrompt" aria-label="הקראת ההוראה">🔈</button>' : ''}</p>`; };
   const speakRow = `<div class="speak-row"><button class="speak" data-act="sayCur" aria-label="השמעה">🔊</button><button class="speak slow" data-act="sayCurSlow" aria-label="השמעה לאט">🐢</button></div>`;
   let body = '';
 
   if (q.kind === 'dict') {
     body = `
-      <p class="prompt">מקשיבים וכותבים את המילה באנגלית</p>
+      ${P('מקשיבים וכותבים את המילה באנגלית')}
       ${speakRow}
       ${item.he ? (q.hint || s.answered ? `<p class="meaning">${esc(item.he)}</p>` : `<button class="link" data-act="hint">💡 מה הפירוש?</button>`) : ''}
       <input id="ans" class="inp answer" ${ENG_ATTRS} value="${esc(q.typed)}" ${s.answered ? 'disabled' : ''} placeholder="...">
@@ -400,14 +452,14 @@ V.session = () => {
       return c === ' ' ? '<span class="gap"></span>' : `<span class="fixed">${esc(c.toLowerCase())}</span>`;
     }).join('');
     body = `
-      <p class="prompt">${q.mode === 'scramble' ? 'מסדרים את האותיות למילה' : 'משלימים את האותיות החסרות'}</p>
+      ${P(q.mode === 'scramble' ? 'מסדרים את האותיות למילה' : 'משלימים את האותיות החסרות')}
       ${speakRow}
       ${item.he ? `<p class="meaning">${esc(item.he)}</p>` : ''}
       <div class="slots" dir="ltr">${slotsHtml}</div>
       ${s.answered ? '' : `<div class="tiles" dir="ltr">${q.tiles.map(t => `<button class="tile ${t.used ? 'used' : ''}" data-act="tile" data-t="${t.id}" ${t.used ? 'disabled' : ''}>${esc(t.ch)}</button>`).join('')}</div>`}`;
   } else if (q.kind === 'choose') {
     body = `
-      <p class="prompt">איך כותבים נכון?</p>
+      ${P('איך כותבים נכון?')}
       ${speakRow}
       ${item.he ? `<p class="meaning">${esc(item.he)}</p>` : ''}
       <div class="options" dir="ltr">${q.options.map((o, i) => {
@@ -416,10 +468,10 @@ V.session = () => {
       }).join('')}</div>`;
   } else if (q.kind === 'mean') {
     body = q.dirEnHe ? `
-      <p class="prompt">מה הפירוש?</p>
+      ${P('מה הפירוש?')}
       <div class="bigword" dir="ltr">${esc(item.en)}</div>
       <div class="speak-row"><button class="speak slow" data-act="sayCur" aria-label="השמעה">🔊</button></div>` : `
-      <p class="prompt">איך אומרים באנגלית?</p>
+      ${P('איך אומרים באנגלית?')}
       <div class="bigword">${esc(item.he)}</div>`;
     body += `<div class="options" ${q.dirEnHe ? '' : 'dir="ltr"'}>${q.options.map((o, i) => {
       const cls = s.answered ? (norm(o) === norm(q.answer) ? 'right' : (q.chosen === i ? 'wrong' : '')) : '';
@@ -427,7 +479,7 @@ V.session = () => {
     }).join('')}</div>`;
   } else if (q.kind === 'say') {
     body = `
-      <p class="prompt">מקשיבים ואומרים בקול 🗣️</p>
+      ${P('מקשיבים ואומרים בקול', ' 🗣️')}
       <div class="bigword" dir="ltr">${esc(item.en)}</div>
       ${item.he ? `<p class="meaning">${esc(item.he)}</p>` : ''}
       ${speakRow}
@@ -458,7 +510,8 @@ AFTER.session = () => {
   if (!s.answered && s.spoken !== s.idx) {
     s.spoken = s.idx;
     const needs = s.mode !== 'meanings' || s.q.dirEnHe;
-    if (needs) speak(item.en);
+    if (cur().readHe) speakSeq([[s.promptText, 'he'], needs ? [item.en, 'en'] : [item.he, 'he']]);
+    else if (needs) speak(item.en);
   }
   const ans = document.getElementById('ans');
   if (ans && !s.answered) { ans.focus(); const v = ans.value; ans.value = ''; ans.value = v; }
@@ -503,29 +556,158 @@ V.stickers = () => {
   <div class="album">${STICKERS.map(x => p.stickers.includes(x) ? `<div>${x}</div>` : '<div class="no">?</div>').join('')}</div>`;
 };
 
+/* ---------- account / parent ---------- */
+let parentUnlocked = false;
+const daysAgoText = t => {
+  if (!t) return 'אין עדיין תרגול';
+  const d0 = new Date(dayStr()).getTime(), d1 = new Date(dayStr(new Date(t))).getTime();
+  const n = Math.round((d0 - d1) / 864e5);
+  return n <= 0 ? 'תרגול אחרון: היום' : n === 1 ? 'תרגול אחרון: אתמול' : `תרגול אחרון: לפני ${n} ימים`;
+};
+
+V.account = () => `
+  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">☁️ סנכרון בין מכשירים</span></div>
+  ${!sb ? '<div class="notice">אין כרגע חיבור לשרת. אפשר להמשיך לתרגל – הכול נשמר במכשיר.</div>' : user ? `
+    <div class="card" style="align-items:stretch;text-align:right">
+      <span class="mini">מחובר עם</span>
+      <b dir="ltr" style="text-align:left">${esc(user.email || '')}</b>
+      <span class="syncbadge ${syncState}">${syncLabel()}</span>
+    </div>
+    <button class="btn wide" data-act="syncNow">🔄 סנכרון עכשיו</button>
+    <button class="btn ghost danger wide" data-act="logout">התנתקות מהמכשיר הזה</button>` : `
+    <p>נכנסים פעם אחת בכל מכשיר (טלפון, מחשב), ואז המילים, המטבעות והמדבקות של כל הילדים מופיעים בכל מקום.</p>
+    <label class="lbl">המייל של ההורה</label>
+    <input class="inp" id="email" type="email" dir="ltr" autocomplete="email" inputmode="email" value="${esc(view.email || '')}" placeholder="name@example.com">
+    ${view.sent ? `<div class="fb good">📬 ${esc(view.sentMsg || 'שלחנו קישור כניסה')}<br><span dir="ltr">${esc(view.sent)}</span></div>` : ''}
+    <button class="btn primary wide" data-act="sendLink">📧 שלחו לי קישור כניסה</button>
+    <details class="pw" ${view.pwOpen ? 'open' : ''}>
+      <summary>או כניסה עם סיסמה</summary>
+      <p class="hint">מומלץ אם האפליקציה נוספה למסך הבית באייפון – שם קישור מהמייל נפתח בספארי ולא באפליקציה.</p>
+      <label class="lbl">סיסמה</label>
+      <input class="inp" id="pw" type="password" dir="ltr" autocomplete="current-password">
+      <div class="row"><button class="btn" data-act="pwLogin">כניסה</button><button class="btn ghost" data-act="pwSignup">יצירת חשבון חדש</button></div>
+    </details>`}
+  ${view.err ? `<div class="notice">${esc(view.err)}</div>` : ''}`;
+
+function pinView() {
+  const setting = !data.family.pin || view.changing;
+  return `
+  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">👨‍👩‍👧 מסך הורה</span></div>
+  <div class="qcard">
+    <p class="prompt">${setting ? 'בוחרים קוד הורה בן 4 ספרות' : 'מקלידים את קוד ההורה'}</p>
+    <input class="inp answer" id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" dir="ltr">
+    ${setting ? '<p class="mini">ושוב, לאישור:</p><input class="inp answer" id="pin2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" dir="ltr">' : ''}
+    <button class="btn primary wide" data-act="pinSubmit">${setting ? 'שמירת הקוד' : 'כניסה'}</button>
+  </div>`;
+}
+AFTER.parent = () => { const el = document.getElementById('pin'); if (el) el.focus(); };
+
+function kidCard(p) {
+  const ws = allWords(p), known = ws.filter(w => isKnown(p, w.en)).length;
+  const last = p.log.length ? p.log[p.log.length - 1].t : null;
+  const wk = p.log.filter(x => x.t > Date.now() - 7 * 864e5);
+  const graded = wk.filter(x => x.mode !== 'pronunciation');
+  const tot = graded.reduce((a, x) => a + x.total, 0), first = graded.reduce((a, x) => a + x.first, 0);
+  const acc = tot ? Math.round(first / tot * 100) : null;
+  const modes = Object.keys(MODE_NAMES).map(m => [m, wk.filter(x => x.mode === m).length]).filter(x => x[1]);
+  const hard = Object.entries(p.stats).filter(([, v]) => v.w > 0 && v.s < KNOWN_AT)
+    .sort((a, b) => (b[1].w - b[1].c * 0.5) - (a[1].w - a[1].c * 0.5)).slice(0, 6);
+  return `
+  <div class="card kid">
+    <div class="kidhead"><span class="avatar">${p.avatar}</span><b>${esc(p.name)}</b><span class="mini">${daysAgoText(last)}</span></div>
+    <div class="stats small">
+      <div class="stat"><b>⭐ ${known}/${ws.length}</b><span>מילים שנלמדו</span></div>
+      <div class="stat"><b>🔥 ${streakNow(p)}</b><span>ימים ברצף</span></div>
+      <div class="stat"><b>🪙 ${p.coins}</b><span>מטבעות</span></div>
+    </div>
+    <p>השבוע: <b>${wk.length}</b> סשנים${acc != null ? ` · <b>${acc}%</b> נכון כבר בפעם הראשונה` : ''}</p>
+    ${modes.length ? `<div class="chips">${modes.map(([m, n]) => `<span class="chip">${MODE_NAMES[m]} ×${n}</span>`).join('')}</div>` : ''}
+    ${hard.length ? `<p class="mini">מילים לחזק:</p><div class="chips" dir="ltr">${hard.map(([k, v]) => `<span class="chip">${esc(k)} <small class="bad">✗${v.w}</small></span>`).join('')}</div>` : '<p class="mini">אין עדיין מילים שצריך לחזק 👍</p>'}
+  </div>`;
+}
+
+V.parent = () => {
+  if (!parentUnlocked || view.changing) return pinView();
+  return `
+  <div class="topbar"><button class="icon" data-act="back" aria-label="חזרה">→</button><span class="who">👨‍👩‍👧 מסך הורה</span></div>
+  <div class="row center"><button class="syncbadge ${syncState}" data-act="account">${syncLabel()}</button></div>
+  <div class="lists" style="margin-top:12px">${data.profiles.map(kidCard).join('')}</div>
+  <div class="row">
+    <button class="btn ghost" data-act="changePin">🔑 שינוי קוד הורה</button>
+    <button class="btn ghost" data-act="account">☁️ חשבון וסנכרון</button>
+  </div>`;
+};
+
 /* ---------- actions ---------- */
 const BACK = { manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
 const A = {
+
+  account() { go('account', { from: view.name }); },
+  parent() { go('parent'); },
+  async sendLink() {
+    const email = readEmail(); if (!email) return;
+    view.err = ''; view.sent = null; render(); toast('שולח…');
+    const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: APP_URL } });
+    if (error) view.err = 'לא הצלחתי לשלוח את המייל: ' + error.message;
+    else { view.sent = email; view.sentMsg = 'שלחנו קישור כניסה. פותחים את המייל במכשיר הזה ולוחצים על הקישור.'; }
+    render();
+  },
+  async pwLogin() {
+    const email = readEmail(), pw = (document.getElementById('pw') || {}).value || '';
+    if (!email || !pw) return toast('צריך מייל וסיסמה');
+    const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+    if (error) { view.err = /invalid/i.test(error.message) ? 'המייל או הסיסמה לא נכונים' : 'הכניסה נכשלה: ' + error.message; view.pwOpen = true; render(); }
+  },
+  async pwSignup() {
+    const email = readEmail(), pw = (document.getElementById('pw') || {}).value || '';
+    if (!email || pw.length < 6) return toast('צריך מייל וסיסמה של 6 תווים לפחות');
+    const { data: d, error } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: APP_URL } });
+    view.pwOpen = true;
+    if (error) view.err = 'יצירת החשבון נכשלה: ' + error.message;
+    else if (!d.session) { view.sent = email; view.sentMsg = 'שלחנו מייל אישור. מאשרים בקישור, חוזרים לכאן ונכנסים עם הסיסמה.'; }
+    render();
+  },
+  async logout() { await sb.auth.signOut(); parentUnlocked = false; toast('התנתקת – הנתונים נשארו במכשיר'); go('profiles'); },
+  syncNow() { pull(true); },
+  pinSubmit() {
+    const a = (document.getElementById('pin') || {}).value || '';
+    const b = (document.getElementById('pin2') || {}).value;
+    if (!/^\d{4}$/.test(a)) return toast('הקוד הוא 4 ספרות');
+    if (!data.family.pin || view.changing) {
+      if (a !== b) return toast('שני הקודים לא זהים');
+      data.family = { pin: a, updatedAt: Date.now() }; data.familyDirty = true; persist(); schedulePush();
+      parentUnlocked = true; view.changing = false; toast('הקוד נשמר 🔑'); return render();
+    }
+    if (a !== data.family.pin) { toast('קוד לא נכון'); const el = document.getElementById('pin'); if (el) { el.value = ''; el.focus(); } return; }
+    parentUnlocked = true; render();
+  },
+  changePin() { view.changing = true; render(); },
   back() {
+    if (view.name === 'account') return go(view.from === 'parent' ? 'parent' : 'profiles');
+    if (view.name === 'parent') { view.changing = false; return go('profiles'); }
     if (view.name === 'editList') return view.draft.id ? go('list', { pid: view.pid, lid: view.draft.id }) : go('home', { pid: view.pid });
     if (view.name === 'stickers' && view.from === 'summary') return go('list', { pid: view.pid, lid: view.lid });
     go(BACK[view.name] || 'profiles', { pid: view.pid, lid: view.lid });
   },
   openProfile(el) { go('home', { pid: el.dataset.id }); },
   manage() { go('manage'); },
-  editProfile(el) { const p = data.profiles.find(x => x.id === el.dataset.id); go('profileEdit', { draft: { id: p.id, name: p.name, avatar: p.avatar } }); },
-  addProfile() { go('profileEdit', { draft: { id: null, name: '', avatar: pick(AVATARS) } }); },
+  editProfile(el) { const p = data.profiles.find(x => x.id === el.dataset.id); go('profileEdit', { draft: { id: p.id, name: p.name, avatar: p.avatar, readHe: !!p.readHe } }); },
+  addProfile() { go('profileEdit', { draft: { id: null, name: '', avatar: pick(AVATARS), readHe: false } }); },
   pickAvatar(el) { view.draft.avatar = el.dataset.a; render(); },
   saveProfile() {
     const d = view.draft, name = (d.name || '').trim();
     if (!name) return toast('צריך לכתוב שם');
-    if (d.id) { const p = data.profiles.find(x => x.id === d.id); p.name = name; p.avatar = d.avatar; }
-    else data.profiles.push(mkProfile(name, d.avatar));
+    if (d.id) { const p = data.profiles.find(x => x.id === d.id); p.name = name; p.avatar = d.avatar; p.readHe = !!d.readHe; }
+    else data.profiles.push(mkProfile(name, d.avatar, !!d.readHe));
     save(); go('manage');
   },
   delProfile() {
     if (!view.confirmDel) { view.confirmDel = true; return render(); }
-    data.profiles = data.profiles.filter(x => x.id !== view.draft.id); save(); go('manage');
+    const id = view.draft.id;
+    data.profiles = data.profiles.filter(x => x.id !== id);
+    data.dirty = data.dirty.filter(x => x !== id); delete snap[id];
+    if (!data.deleted.includes(id)) data.deleted.push(id);
+    save(); go('manage');
   },
   newList() { go('editList', { pid: view.pid, draft: { id: null, name: '', words: [{ en: '', he: '' }, { en: '', he: '' }, { en: '', he: '' }], tab: 'type', paste: '' } }); },
   editList() { const l = curList(); go('editList', { pid: view.pid, lid: l.id, draft: { id: l.id, name: l.name, words: l.words.map(w => ({ ...w })).concat([{ en: '', he: '' }]), tab: 'type', paste: '' } }); },
@@ -567,6 +749,7 @@ const A = {
     startSession(el.dataset.mode, ws);
   },
   sayCur() { speak(view.s.queue[view.s.idx].en); },
+  sayPrompt() { speakSeq([[view.s.promptText, 'he']]); },
   sayCurSlow() { speak(view.s.queue[view.s.idx].en, true); },
   hint() { view.s.q.hint = true; render(); },
   checkDict() {
@@ -644,6 +827,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'ans' && view.s) { view.s.q.typed = el.value; return; }
+  if (el.id === 'email') { view.email = el.value; return; }
   const field = el.dataset && el.dataset.field;
   if (!field || !view.draft) return;
   if (el.dataset.i != null) view.draft.words[+el.dataset.i][field] = el.value;
@@ -651,14 +835,160 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   if (e.target.id === 'onlyNew') view.onlyNew = e.target.checked;
+  if (e.target.id === 'readHe' && view.draft) view.draft.readHe = e.target.checked;
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'ans' && view.s && !view.s.answered) { e.preventDefault(); A.checkDict(); return; }
+  if (e.target.id === 'pin' || e.target.id === 'pin2') { e.preventDefault(); A.pinSubmit(); return; }
   if (view.name === 'editList' && e.target.dataset && e.target.dataset.field === 'he') {
     const i = +e.target.dataset.i;
     if (i === view.draft.words.length - 1) { e.preventDefault(); A.addRow(); }
   }
 });
+
+/* ---------- sync (Supabase) ---------- */
+const SB_URL = 'https://txtdyynheirdztimqbkp.supabase.co';
+const SB_KEY = 'sb_publishable_S8rmDWP2F_gclj8kYXvytQ_fszNAHOt'; // מפתח ציבורי – ההגנה היא ב-RLS
+const APP_URL = location.origin + location.pathname;
+let sb = null, user = null, syncState = 'off', pendingPull = false, pushing = false, pushTimer = null;
+try {
+  if (window.supabase && window.supabase.createClient) {
+    sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'implicit' } });
+  }
+} catch (e) { sb = null; }
+if (!sb) syncState = 'local';
+
+function syncLabel() {
+  return { off: '☁️ חיבור לסנכרון בין מכשירים', local: '📱 נשמר רק במכשיר', syncing: '🔄 מסנכרן…', ok: '☁️ מסונכרן', error: '⚠️ אין חיבור – נשמר במכשיר' }[syncState] || '';
+}
+function setSync(st) {
+  syncState = st;
+  document.querySelectorAll('.syncbadge').forEach(b => { b.className = 'syncbadge ' + st; b.textContent = syncLabel(); });
+}
+function readEmail() {
+  const el = document.getElementById('email');
+  const e = ((el && el.value) || view.email || '').trim();
+  view.email = e;
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) { toast('צריך כתובת מייל תקינה'); return null; }
+  return e;
+}
+const isPristine = p => !p.lists.length && !p.coins && !p.stickers.length && !Object.keys(p.stats).length;
+function mergeProfiles(a, b) {
+  const lists = [...a.lists];
+  b.lists.forEach(l => { if (!lists.some(x => x.id === l.id)) lists.push(l); });
+  const stats = { ...a.stats };
+  Object.entries(b.stats).forEach(([k, v]) => { const o = stats[k]; if (!o || (v.c + v.w) > (o.c + o.w)) stats[k] = v; });
+  const streak = (b.streak.last || '') > (a.streak.last || '') ? b.streak : a.streak;
+  const seen = new Set(); const log = [...a.log, ...b.log].sort((x, y) => x.t - y.t).filter(x => !seen.has(x.t) && seen.add(x.t)).slice(-300);
+  return { ...a, lists, stats, streak, log, coins: Math.max(a.coins, b.coins), stickers: [...new Set([...a.stickers, ...b.stickers])] };
+}
+
+async function pull(manual = false) {
+  if (!sb || !user) return;
+  if (BUSY.includes(view.name)) { pendingPull = true; return; }
+  pendingPull = false; setSync('syncing');
+  try {
+    const [{ data: rows, error: e1 }, { data: fam, error: e2 }] = await Promise.all([
+      sb.from('kids').select('id,data,sort,deleted,updated_at'),
+      sb.from('family').select('settings,updated_at').maybeSingle()
+    ]);
+    if (e1 || e2) throw (e1 || e2);
+    if (BUSY.includes(view.name)) { pendingPull = true; setSync('ok'); return; }
+    mergeRemote(rows || [], fam);
+    setSync('ok');
+    if (!BUSY.includes(view.name)) render();
+    if (manual) toast('מסונכרן ☁️');
+    push();
+  } catch (e) { setSync('error'); if (manual) toast('הסנכרון נכשל – ננסה שוב אחר כך'); }
+}
+
+function mergeRemote(rows, fam) {
+  const live = rows.filter(r => !r.deleted);
+  if (!data.syncedOnce && live.length) {
+    // מכשיר שמתחבר בפעם הראשונה: לא ליצור כפילויות של אותו ילד
+    data.profiles = data.profiles.filter(p => {
+      if (rows.some(r => r.id === p.id)) return true;
+      const twin = live.find(r => r.data && r.data.name === p.name);
+      if (isPristine(p)) return false;
+      if (twin) { twin.data = mergeProfiles(fixProfile({ ...twin.data }), p); twin._merged = true; return false; }
+      return true;
+    });
+  }
+  data.syncedOnce = true;
+  rows.forEach(r => {
+    const rt = Date.parse(r.updated_at) || 0;
+    const i = data.profiles.findIndex(p => p.id === r.id);
+    if (r.deleted) { if (i >= 0) data.profiles.splice(i, 1); data.dirty = data.dirty.filter(x => x !== r.id); return; }
+    if (data.deleted.includes(r.id)) return;
+    const remoteP = () => fixProfile({ ...r.data, id: r.id, updatedAt: rt, _sort: r.sort });
+    if (i < 0) { data.profiles.push(remoteP()); }
+    else if (r._merged) { data.profiles[i] = { ...remoteP(), updatedAt: Date.now() }; markDirty(r.id); }
+    else if (rt > (data.profiles[i].updatedAt || 0)) { data.profiles[i] = remoteP(); data.dirty = data.dirty.filter(x => x !== r.id); }
+    else if ((data.profiles[i].updatedAt || 0) > rt) markDirty(r.id);
+    if (r._merged && i < 0) { const p = data.profiles[data.profiles.length - 1]; p.updatedAt = Date.now(); markDirty(p.id); }
+  });
+  data.profiles.forEach(p => { if (!rows.some(r => r.id === p.id)) markDirty(p.id); });
+  const order = new Map(rows.map(r => [r.id, r.sort]));
+  const pos = new Map(data.profiles.map((p, i) => [p.id, i]));
+  const key = p => order.has(p.id) ? order.get(p.id) : 1000 + pos.get(p.id);
+  data.profiles.sort((x, y) => key(x) - key(y));
+  data.profiles.forEach(p => { delete p._sort; });
+  if (fam) {
+    const ft = Date.parse(fam.updated_at) || 0;
+    if (ft > (data.family.updatedAt || 0)) { data.family = { pin: (fam.settings || {}).pin || null, updatedAt: ft }; data.familyDirty = false; }
+    else if ((data.family.updatedAt || 0) > ft) data.familyDirty = true;
+  } else if (data.family.pin) data.familyDirty = true;
+  resnap(); persist();
+}
+
+function schedulePush() { if (!sb || !user) return; clearTimeout(pushTimer); pushTimer = setTimeout(push, 1200); }
+async function push() {
+  if (!sb || !user || pushing) return;
+  const ids = [...data.dirty], del = [...data.deleted];
+  if (!ids.length && !del.length && !data.familyDirty) return;
+  pushing = true; setSync('syncing');
+  const stamps = {};
+  try {
+    const rows = ids.map(id => data.profiles.find(p => p.id === id)).filter(Boolean).map(p => {
+      stamps[p.id] = p.updatedAt;
+      return { id: p.id, data: strip(p), sort: data.profiles.indexOf(p), deleted: false, updated_at: new Date(p.updatedAt || Date.now()).toISOString() };
+    });
+    const now = new Date().toISOString();
+    const delRows = del.map(id => ({ id, data: {}, sort: 0, deleted: true, updated_at: now }));
+    if (rows.length || delRows.length) {
+      const { error } = await sb.from('kids').upsert([...rows, ...delRows]);
+      if (error) throw error;
+    }
+    if (data.familyDirty) {
+      const { error } = await sb.from('family').upsert({ user_id: user.id, settings: { pin: data.family.pin }, updated_at: new Date(data.family.updatedAt || Date.now()).toISOString() });
+      if (error) throw error;
+      data.familyDirty = false;
+    }
+    data.dirty = data.dirty.filter(id => { const p = data.profiles.find(x => x.id === id); return !(id in stamps) || (p && p.updatedAt !== stamps[id]); });
+    data.deleted = data.deleted.filter(id => !del.includes(id));
+    persist(); setSync('ok');
+  } catch (e) {
+    setSync('error');
+  } finally {
+    pushing = false;
+    if (syncState === 'ok' && (data.dirty.length || data.deleted.length)) schedulePush();
+  }
+}
+
+if (sb) {
+  sb.auth.onAuthStateChange((event, session) => {
+    const was = user;
+    user = session ? session.user : null;
+    if (!user) { setSync('off'); return; }
+    if (!was) {
+      setTimeout(() => pull(), 0);
+      if (event === 'SIGNED_IN' && view.name === 'account') { toast('התחברת! מסנכרן ☁️'); go('profiles'); }
+    }
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
+  window.addEventListener('online', () => pull());
+  setInterval(() => { if (document.visibilityState === 'visible') pull(); }, 90000);
+}
 
 render();

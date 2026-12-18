@@ -85,8 +85,8 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .wr{display:grid;grid-template-columns:1fr 1fr 40px;gap:8px;align-items:center}
 .wr.head{font-size:13px;color:var(--soft);font-weight:700}
 .wr .icon{width:40px;height:40px;font-size:15px;box-shadow:none;background:#f7f1ec}
-.avatars{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
-.avatars button{font-size:32px;padding:6px;border-radius:14px;background:#fff;box-shadow:var(--shadow)}
+.avatars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.avatars button{font-size:26px;padding:6px 0;min-width:0;border-radius:14px;background:#fff;box-shadow:var(--shadow)}
 .avatars button.on{background:var(--lemon)}
 
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}
@@ -153,3 +153,21 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .toast{position:fixed;bottom:calc(24px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(120px);background:var(--ink);color:#fff;padding:12px 20px;border-radius:999px;font-weight:700;transition:transform .3s;z-index:30;max-width:90vw;text-align:center}
 .toast.show{transform:translateX(-50%) translateY(0)}
 .notice{background:#fff3cd;border-radius:14px;padding:10px 14px;font-size:15px;margin:10px 0}
+
+/* stage 2 */
+.syncbadge{background:#fff;border-radius:999px;padding:8px 14px;font-size:14px;font-weight:700;box-shadow:var(--shadow);color:var(--soft)}
+.syncbadge.ok{color:#1d7a51}
+.syncbadge.error{color:#9a4a22;background:#fff1e8}
+.syncbadge.off{color:var(--coral-d)}
+.saybtn{font-size:20px;vertical-align:middle;padding:2px 6px;border-radius:10px;background:#eef8fd}
+.kid{align-items:stretch;text-align:right}
+.kid p{margin:4px 0}
+.kidhead{display:flex;align-items:center;gap:10px}
+.kidhead .avatar{font-size:36px}
+.kidhead b{font-size:20px;flex:1}
+.stats.small{margin:6px 0}
+.stats.small .stat{box-shadow:none;background:#fdf8f3;padding:8px 4px}
+.stats.small .stat b{font-size:17px}
+.chip small.bad{color:var(--bad)}
+details.pw{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:12px 16px;margin-top:14px}
+details.pw summary{font-weight:700;cursor:pointer}
