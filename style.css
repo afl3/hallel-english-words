@@ -83,7 +83,7 @@ button.card:active{transform:translateY(3px) scale(.98)}
 .tabs button{flex:1;padding:10px;border-radius:14px;background:#f7f1ec;font-weight:700}
 .tabs button.on{background:var(--sky);color:#fff}
 .wordrows{display:flex;flex-direction:column;gap:8px}
-.wr{display:grid;grid-template-columns:1fr 1fr 40px;gap:8px;align-items:center}
+.wr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 36px 36px;gap:6px;align-items:center}
 .wr.head{font-size:13px;color:var(--soft);font-weight:700}
 .wr .icon{width:40px;height:40px;font-size:15px;box-shadow:none;background:#f7f1ec}
 .avatars{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
@@ -216,3 +216,8 @@ a.btn.primary{color:#fff}
 @keyframes shell{to{transform:translate(calc(-50% + cos(var(--a)) * var(--d)),calc(-50% + sin(var(--a)) * var(--d))) rotate(var(--r));opacity:0}}
 .confetti{position:absolute;top:-12px;width:9px;height:14px;border-radius:2px;animation:confetti linear forwards}
 @keyframes confetti{to{transform:translate(var(--x),105vh) rotate(var(--r))}}
+
+.voicecard{align-items:stretch;text-align:right;margin-top:14px}
+.vrow{display:flex;gap:8px;align-items:center}
+.vrow select{flex:1;min-width:0;font-size:15px}
+.wr .icon{width:36px;height:36px}

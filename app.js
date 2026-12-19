@@ -62,20 +62,38 @@ const soundBad = () => tone([330, 260], 0.16);
 /* ---------- speech ---------- */
 const canSpeak = 'speechSynthesis' in window;
 let enVoice = null, heVoice = null;
+// דירוג קולות: מעדיפים קולות "טבעיים"/משופרים ומבטא אמריקאי, ומרחיקים קולות משעשעים/רובוטיים
+const VOICE_KEY = 'hillel-words-voice';   // בחירה לכל מכשיר בנפרד (הקולות שונים בכל מכשיר)
+const NOVELTY = /\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Grandma|Grandpa|Rocko|Shelley|Sandy|Flo|Eddy|Reed|Kathy)\b/i;
+function voiceScore(v) {
+  if (!/^en[-_]/i.test(v.lang)) return -1;
+  let sc = 0;
+  if (/en[-_]US/i.test(v.lang)) sc += 30; else if (/en[-_](GB|AU|IE|CA|NZ)/i.test(v.lang)) sc += 15;
+  if (/natural|neural|online/i.test(v.name)) sc += 50;
+  if (/premium/i.test(v.name)) sc += 45;
+  if (/enhanced/i.test(v.name)) sc += 35;
+  if (/^Google/i.test(v.name)) sc += 30;
+  if (/Samantha|Ava|Zoe|Allison|Susan|Evan|Nathan|Aria|Jenny|Guy|Michelle|Nicky/i.test(v.name)) sc += 10;
+  if (v.localService === false) sc += 5;
+  if (NOVELTY.test(v.name)) sc -= 100;
+  return sc;
+}
+const enVoices = () => canSpeak ? speechSynthesis.getVoices().filter(v => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)) : [];
+const heVoices = () => canSpeak ? speechSynthesis.getVoices().filter(v => /^(he|iw)([-_]|$)/i.test(v.lang)) : [];
+function savedVoices() { try { return JSON.parse(localStorage.getItem(VOICE_KEY)) || {}; } catch (e) { return {}; } }
 function pickVoice() {
   if (!canSpeak) return;
-  const all = speechSynthesis.getVoices();
-  const vs = all.filter(v => /^en[-_]/i.test(v.lang));
-  const pref = ['Samantha', 'Google US English', 'Microsoft Aria', 'Microsoft Jenny', 'Ava', 'Allison', 'Karen', 'Daniel'];
-  enVoice = pref.map(p => vs.find(v => v.name.includes(p))).find(Boolean)
-    || vs.find(v => /en[-_]US/i.test(v.lang)) || vs[0] || null;
-  heVoice = all.find(v => /^(he|iw)[-_]?/i.test(v.lang)) || null;
+  const sv = savedVoices(), en = enVoices(), he = heVoices();
+  enVoice = en.find(v => v.name === sv.en) || en[0] || null;
+  heVoice = he.find(v => v.name === sv.he) || he.find(v => /natural|online|enhanced|premium/i.test(v.name)) || he[0] || null;
 }
-if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
+if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = () => { pickVoice(); if (view && view.name === 'parent' && parentUnlocked) render(); }; }
+// ניקוי לפני הקראה: CAT → cat (אחרת נקרא אות-אות), big/large → big or large
+const speakable = t => { t = String(t).replace(/\s*\/\s*/g, ' or ').replace(/_/g, ' ').trim(); return /^[A-Z]{2,}$/.test(t) ? t.toLowerCase() : t; };
 function utter(text, lang, slow) {
-  const u = new SpeechSynthesisUtterance(text);
+  const u = new SpeechSynthesisUtterance(lang === 'he' ? text : speakable(text));
   if (lang === 'he') { u.lang = 'he-IL'; if (heVoice) u.voice = heVoice; u.rate = 0.95; }
-  else { u.lang = 'en-US'; if (enVoice) u.voice = enVoice; u.rate = slow ? 0.5 : 0.85; }
+  else { u.lang = enVoice ? enVoice.lang : 'en-US'; if (enVoice) u.voice = enVoice; u.rate = slow ? 0.6 : 0.85; }
   return u;
 }
 function speak(text, slow = false, onend = null) {
@@ -364,11 +382,12 @@ V.editList = () => {
   </div>
   ${d.tab === 'type' ? `
     <div class="wordrows">
-      <div class="wr head"><span>באנגלית</span><span>פירוש בעברית</span><span></span></div>
+      <div class="wr head"><span>באנגלית</span><span>פירוש בעברית</span><span></span><span></span></div>
       ${d.words.map((w, i) => `
         <div class="wr">
           <input class="inp" ${ENG_ATTRS} data-field="en" data-i="${i}" value="${esc(w.en)}" placeholder="word">
           <input class="inp" data-field="he" data-i="${i}" value="${esc(w.he)}" placeholder="פירוש">
+          <button class="icon" data-act="sayRow" data-i="${i}" aria-label="השמעה">🔊</button>
           <button class="icon" data-act="delRow" data-i="${i}" aria-label="מחיקה">✕</button>
         </div>`).join('')}
     </div>
@@ -918,6 +937,28 @@ function kidCard(p) {
   </div>`;
 }
 
+function voiceSettings() {
+  if (!canSpeak) return '<div class="notice">הדפדפן הזה לא יודע להקריא. כדאי לפתוח בכרום או בספארי.</div>';
+  const en = enVoices(), he = heVoices();
+  const opt = (v, cur) => `<option value="${esc(v.name)}" ${cur && cur.name === v.name ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`;
+  return `
+  <div class="card voicecard">
+    <b>🔊 הקולות במכשיר הזה</b>
+    <span class="mini">כל מכשיר בוחר בנפרד. הקול המומלץ נבחר אוטומטית – אפשר להחליף ולשמוע.</span>
+    <label class="lbl">אנגלית</label>
+    <div class="vrow"><select class="inp" id="voiceEn">${en.map(v => opt(v, enVoice)).join('') || '<option>אין קול אנגלי</option>'}</select>
+      <button class="icon" data-act="voiceTest" data-l="en" aria-label="השמעה">🔊</button></div>
+    <label class="lbl">עברית (להקראת הוראות)</label>
+    <div class="vrow"><select class="inp" id="voiceHe">${he.map(v => opt(v, heVoice)).join('') || '<option>אין קול עברי במכשיר</option>'}</select>
+      <button class="icon" data-act="voiceTest" data-l="he" aria-label="השמעה">🔊</button></div>
+    <details class="pw"><summary>איך מקבלים קול טוב יותר?</summary>
+      <p class="hint"><b>אייפון/אייפד:</b> הגדרות ← נגישות ← תוכן מוקרא ← קולות ← אנגלית, ומורידים קול שמסומן "משופר" או "פרימיום" (למשל Ava). אחרי ההורדה הוא יופיע כאן.<br>
+      <b>אנדרואיד:</b> הגדרות ← פלט טקסט לדיבור ← מנוע Google ← התקנת נתוני קול ← אנגלית (ארה״ב).<br>
+      <b>מחשב:</b> בדפדפן Edge יש קולות "Natural" מצוינים; בכרום – "Google US English".</p>
+    </details>
+  </div>`;
+}
+
 V.parent = () => {
   if (!parentUnlocked || view.changing) return pinView();
   return `
@@ -925,6 +966,7 @@ V.parent = () => {
   <div class="row center"><button class="syncbadge ${syncState}" data-act="account">${syncLabel()}</button></div>
   ${user ? '<button class="btn primary wide" data-act="pairNew">📱 חיבור מכשיר חדש</button>' : '<button class="btn primary wide" data-act="account">☁️ חיבור המכשיר הזה למשפחה</button>'}
   <div class="lists" style="margin-top:12px">${data.profiles.map(kidCard).join('')}</div>
+  ${voiceSettings()}
   <div class="row">
     <button class="btn ghost" data-act="changePin">🔑 שינוי קוד הורה</button>
     <button class="btn ghost" data-act="account">☁️ חשבון וסנכרון</button>
@@ -973,6 +1015,11 @@ const A = {
     parentUnlocked = true; render();
   },
   changePin() { view.changing = true; render(); },
+  voiceTest(el) {
+    if (el.dataset.l === 'he') speakSeq([['שלום! ככה נשמעות ההוראות בעברית.', 'he']]);
+    else speakSeq([['Hello! apple, beautiful, tomorrow, breakfast.', 'en']]);
+  },
+  sayRow(el) { const w = view.draft && view.draft.words[+el.dataset.i]; if (w && w.en.trim()) speak(w.en.trim()); },
   back() {
     if (view.name === 'pairing') return go(view.from === 'account' ? 'account' : 'parent', { from: 'parent' });
     if (view.name === 'account') return go(view.from === 'parent' ? 'parent' : 'profiles');
@@ -1162,6 +1209,11 @@ document.addEventListener('change', e => {
   if (e.target.id === 'onlyNew') view.onlyNew = e.target.checked;
   if (e.target.id === 'readHe' && view.draft) view.draft.readHe = e.target.checked;
   if (e.target.id === 'chOn' && view.draft) view.draft.chOn = e.target.checked;
+  if (e.target.id === 'voiceEn' || e.target.id === 'voiceHe') {
+    const sv = savedVoices(); sv[e.target.id === 'voiceEn' ? 'en' : 'he'] = e.target.value;
+    try { localStorage.setItem(VOICE_KEY, JSON.stringify(sv)); } catch (x) { /* ignore */ }
+    pickVoice(); A.voiceTest({ dataset: { l: e.target.id === 'voiceEn' ? 'en' : 'he' } });
+  }
   if (e.target.id === 'photoInput') { handlePhoto(e.target.files && e.target.files[0]); e.target.value = ''; }
 });
 document.addEventListener('keydown', e => {
