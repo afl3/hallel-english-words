@@ -70,7 +70,10 @@ const NOVELTY_HE = /(אוף|אלברט|בוינג|בועות|ג׳וניור|ג'�
 function voiceScore(v) {
   if (!/^en[-_]/i.test(v.lang)) return -1;
   let sc = 0;
-  if (/en[-_]US/i.test(v.lang)) sc += 30; else if (/en[-_](GB|AU|IE|CA|NZ)/i.test(v.lang)) sc += 15;
+  let uk = false; try { uk = data.family.accent === 'uk'; } catch (e) { /* data עוד לא נטען */ }
+  if (/en[-_]US/i.test(v.lang)) sc += uk ? 15 : 30;
+  else if (/en[-_]GB/i.test(v.lang)) sc += uk ? 30 : 15;
+  else if (/en[-_](AU|IE|CA|NZ)/i.test(v.lang)) sc += 10;
   if (/natural|neural|online/i.test(v.name)) sc += 50;
   if (/premium|פרימיום/i.test(v.name)) sc += 45;
   if (/enhanced|משופר|מתקדם/i.test(v.name)) sc += 35;
@@ -95,7 +98,7 @@ const speakable = t => { t = String(t).replace(/\s*\/\s*/g, ' or ').replace(/_/g
 function utter(text, lang, slow) {
   const u = new SpeechSynthesisUtterance(lang === 'he' ? text : speakable(text));
   if (lang === 'he') { u.lang = 'he-IL'; if (heVoice) u.voice = heVoice; u.rate = 0.95; }
-  else { u.lang = enVoice ? enVoice.lang : 'en-US'; if (enVoice) u.voice = enVoice; u.rate = slow ? 0.6 : 0.85; }
+  else { u.lang = enVoice ? enVoice.lang : (data.family && data.family.accent === 'uk' ? 'en-GB' : 'en-US'); if (enVoice) u.voice = enVoice; u.rate = slow ? 0.6 : 0.85; }
   return u;
 }
 function speak(text, slow = false, onend = null) {
@@ -138,6 +141,8 @@ data.profiles.forEach(fixProfile);
 data.deleted = data.deleted || [];      // ילדים שנמחקו וצריך לעדכן בענן
 data.dirty = data.dirty || [];          // ילדים שהשתנו ועוד לא עלו לענן
 data.family = data.family || { pin: null, updatedAt: 0 };
+data.family.accent = data.family.accent === 'uk' ? 'uk' : 'us';
+if (canSpeak) pickVoice();
 data.familyDirty = !!data.familyDirty;
 
 const strip = p => { const { updatedAt, ...rest } = p; return rest; };
@@ -947,7 +952,12 @@ function voiceSettings() {
   <div class="card voicecard">
     <b>🔊 הקולות במכשיר הזה</b>
     <span class="mini">כל מכשיר בוחר בנפרד. הקול המומלץ נבחר אוטומטית – אפשר להחליף ולשמוע.</span>
-    <label class="lbl">אנגלית</label>
+    <label class="lbl">מבטא מועדף (לכל המשפחה)</label>
+    <div class="tabs accent">
+      <button class="${data.family.accent !== 'uk' ? 'on' : ''}" data-act="setAccent" data-a="us">🇺🇸 אמריקאי</button>
+      <button class="${data.family.accent === 'uk' ? 'on' : ''}" data-act="setAccent" data-a="uk">🇬🇧 בריטי</button>
+    </div>
+    <label class="lbl">הקול באנגלית במכשיר הזה ${savedVoices().en ? '<span class="mini">(נבחר ידנית · <button class="link" data-act="voiceAuto">חזרה לבחירה אוטומטית</button>)</span>' : '<span class="mini">(נבחר אוטומטית)</span>'}</label>
     <div class="vrow"><select class="inp" id="voiceEn">${en.map(v => opt(v, enVoice)).join('') || '<option>אין קול אנגלי</option>'}</select>
       <button class="icon" data-act="voiceTest" data-l="en" aria-label="השמעה">🔊</button></div>
     <label class="lbl">עברית (להקראת הוראות)</label>
@@ -1010,13 +1020,26 @@ const A = {
     if (!/^\d{4}$/.test(a)) return toast('הקוד הוא 4 ספרות');
     if (!data.family.pin || view.changing) {
       if (a !== b) return toast('שני הקודים לא זהים');
-      data.family = { pin: a, updatedAt: Date.now() }; data.familyDirty = true; persist(); schedulePush();
+      data.family = { ...data.family, pin: a, updatedAt: Date.now() }; data.familyDirty = true; persist(); schedulePush();
       parentUnlocked = true; view.changing = false; toast('הקוד נשמר 🔑'); return render();
     }
     if (a !== data.family.pin) { toast('קוד לא נכון'); const el = document.getElementById('pin'); if (el) { el.value = ''; el.focus(); } return; }
     parentUnlocked = true; render();
   },
   changePin() { view.changing = true; render(); },
+  setAccent(el) {
+    const a = el.dataset.a === 'uk' ? 'uk' : 'us';
+    if (data.family.accent === a) return;
+    data.family = { ...data.family, accent: a, updatedAt: Date.now() }; data.familyDirty = true;
+    const sv = savedVoices(); delete sv.en; try { localStorage.setItem(VOICE_KEY, JSON.stringify(sv)); } catch (x) { /* ignore */ }
+    pickVoice(); persist(); schedulePush(); render();
+    A.voiceTest({ dataset: { l: 'en' } });
+    toast(a === 'uk' ? '🇬🇧 מבטא בריטי נבחר לכל המשפחה' : '🇺🇸 מבטא אמריקאי נבחר לכל המשפחה');
+  },
+  voiceAuto() {
+    const sv = savedVoices(); delete sv.en; try { localStorage.setItem(VOICE_KEY, JSON.stringify(sv)); } catch (x) { /* ignore */ }
+    pickVoice(); render(); A.voiceTest({ dataset: { l: 'en' } });
+  },
   voiceTest(el) {
     if (el.dataset.l === 'he') speakSeq([['שלום! ככה נשמעות ההוראות בעברית.', 'he']]);
     else speakSeq([['Hello! apple, beautiful, tomorrow, breakfast.', 'en']]);
@@ -1364,7 +1387,11 @@ function mergeRemote(rows, fam) {
   data.profiles.forEach(p => { delete p._sort; });
   if (fam) {
     const ft = Date.parse(fam.updated_at) || 0;
-    if (ft > (data.family.updatedAt || 0)) { data.family = { pin: (fam.settings || {}).pin || null, updatedAt: ft }; data.familyDirty = false; }
+    if (ft > (data.family.updatedAt || 0)) {
+      const st = fam.settings || {}, oldAccent = data.family.accent;
+      data.family = { pin: st.pin || null, accent: st.accent === 'uk' ? 'uk' : 'us', updatedAt: ft }; data.familyDirty = false;
+      if (oldAccent !== data.family.accent) pickVoice();
+    }
     else if ((data.family.updatedAt || 0) > ft) data.familyDirty = true;
   } else if (data.family.pin) data.familyDirty = true;
   resnap(); persist();
@@ -1389,7 +1416,7 @@ async function push() {
       if (error) throw error;
     }
     if (data.familyDirty) {
-      const { error } = await sb.from('family').upsert({ user_id: user.id, settings: { pin: data.family.pin }, updated_at: new Date(data.family.updatedAt || Date.now()).toISOString() });
+      const { error } = await sb.from('family').upsert({ user_id: user.id, settings: { pin: data.family.pin, accent: data.family.accent }, updated_at: new Date(data.family.updatedAt || Date.now()).toISOString() });
       if (error) throw error;
       data.familyDirty = false;
     }
