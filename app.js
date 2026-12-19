@@ -9,7 +9,7 @@ const STICKER_BASE = 100, STICKER_STEP = 10, STICKER_MAX = 300;
 const stickerPrice = p => Math.min(STICKER_MAX, STICKER_BASE + STICKER_STEP * p.stickers.length);
 const KNOWN_AT = 3;          // תשובות נכונות ברצף כדי שמילה תיחשב "נלמדה" – ובשני ימים שונים לפחות
 const KNOWN_DAYS = 2;
-const COIN_FIRST = 10, COIN_RETRY = 5, COIN_KNOWN = 3, COIN_SAY = 1, COIN_LEARNED = 15;
+const COIN_FIRST = 5, COIN_RETRY = 3, COIN_KNOWN = 2, COIN_SAY = 1, COIN_LEARNED = 15;
 const finishBonus = n => Math.min(20, 2 * n);   // בונוס סיום: 2 למילה, עד 20
 const STREAK_BONUS = n => n === 3 ? 30 : n === 7 ? 100 : n === 14 ? 250 : (n > 14 && (n - 14) % 7 === 0) ? 100 : 0;
 const PRAISE = ['כל הכבוד!','מעולה!','יש!','אלופים!','וואו!','מדהים!','בול!','סחתיין!'];
