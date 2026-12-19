@@ -185,3 +185,5 @@ a.btn.primary{color:#fff}
 .whobtn{text-align:right;font-weight:700;font-size:19px;flex:1;padding:6px 8px;border-radius:14px}
 .whobtn small{font-size:14px;opacity:.7}
 .album{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}
+
+.notice.good{background:#dff6ea;color:#1d7a51}

@@ -98,13 +98,15 @@ function speakSeq(items) {
 
 /* ---------- data ---------- */
 function mkProfile(name, avatar, readHe = false) {
-  return { id: uid(), name, avatar, coins: 0, streak: { count: 0, last: null }, stickers: [], lists: [], stats: {}, log: [], readHe, updatedAt: 0 };
+  return { id: uid(), name, avatar, coins: 0, streak: { count: 0, last: null }, stickers: [], lists: [], stats: {}, log: [], readHe, updatedAt: 0, challenge: { on: false, settled: null, hist: [] } };
 }
 function fixProfile(p) {
   p.coins = p.coins || 0; p.streak = p.streak || { count: 0, last: null };
   p.stickers = p.stickers || []; p.lists = p.lists || []; p.stats = p.stats || {}; p.log = p.log || [];
   if (p.readHe == null) p.readHe = p.name === 'יגל';
   p.updatedAt = p.updatedAt || 0;
+  p.challenge = p.challenge || { on: false, settled: null, hist: [] };
+  p.challenge.hist = p.challenge.hist || [];
   return p;
 }
 let data = null;
@@ -161,6 +163,60 @@ function record(p, en, ok) {
   const st = p.stats[k] || (p.stats[k] = { c: 0, w: 0, s: 0, days: [] });
   if (ok) { if (!st.days) st.days = st.s >= KNOWN_AT ? ['legacy'] : []; st.c++; st.s++; if (!st.days.includes(dayStr())) st.days = [...st.days, dayStr()].slice(-KNOWN_DAYS); }
   else { st.w++; st.s = 0; st.days = []; }
+}
+
+
+/* ---------- מצב אתגר: קנס על יום בלי תרגול + יום אילוצים ---------- */
+const CH_PENALTY = 50, CH_MAX_DAYS = 3;
+const HE_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+const parseDay = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd); };
+const addDays = (d, n) => { const x = parseDay(d); x.setDate(x.getDate() + n); return dayStr(x); };
+const weekKey = d => { const x = parseDay(d); x.setDate(x.getDate() - x.getDay()); return dayStr(x); };   // שבוע מתחיל ביום ראשון
+const dayLabel = d => { const x = parseDay(d); return `יום ${HE_DAYS[x.getDay()]} (${x.getDate()}.${x.getMonth() + 1})`; };
+const excuseFree = (p, d) => !p.challenge.hist.some(h => h.t === 'x' && weekKey(h.d) === weekKey(d));
+// הימים שפוספסו ועוד לא טופלו (לפי הסדר)
+function pendingMissed(p) {
+  const ch = p.challenge;
+  if (!ch || !ch.on || !ch.settled) return [];
+  const y = yesterdayStr();
+  const practiced = new Set((p.log || []).map(x => dayStr(new Date(x.t))));
+  const handled = new Set(ch.hist.map(h => h.d));
+  const out = [];
+  for (let d = addDays(ch.settled, 1); d <= y && out.length < 400; d = addDays(d, 1)) {
+    if (!practiced.has(d) && !handled.has(d)) out.push(d);
+  }
+  return out;
+}
+// כמה קנסות ברצף כבר ניתנו עד היום הזה (לתקרה)
+function penaltiesInRowBefore(p, d) {
+  let n = 0;
+  for (let k = addDays(d, -1); ; k = addDays(k, -1)) {
+    const h = p.challenge.hist.find(x => x.d === k);
+    if (!h || (h.t !== 'p' && h.t !== 'c')) break;
+    if (h.t === 'p') n++;
+    if (n >= CH_MAX_DAYS) break;
+  }
+  return n;
+}
+function settleDay(p, d, useExcuse) {
+  const ch = p.challenge;
+  if (useExcuse && excuseFree(p, d)) {
+    ch.hist.push({ d, t: 'x' });
+    if (p.streak.last === addDays(d, -1)) p.streak.last = d;   // הרצף לא נשבר
+  } else if (penaltiesInRowBefore(p, d) >= CH_MAX_DAYS) {
+    ch.hist.push({ d, t: 'c' });                                 // מעבר לתקרה – בלי קנס
+  } else {
+    const amt = Math.min(CH_PENALTY, p.coins);
+    p.coins -= amt;
+    ch.hist.push({ d, t: 'p', amt });
+  }
+  if (!ch.settled || d > ch.settled) ch.settled = d;
+  if (ch.hist.length > 120) ch.hist = ch.hist.slice(-120);
+}
+function chWeekSummary(p) {
+  const wk = weekKey(dayStr());
+  const h = (p.challenge.hist || []).filter(x => weekKey(x.d) === wk);
+  return { pen: h.filter(x => x.t === 'p').length, exc: h.filter(x => x.t === 'x').length };
 }
 
 /* ---------- router ---------- */
@@ -221,10 +277,35 @@ V.profileEdit = () => {
   <label class="lbl">בוחרים חיה</label>
   <div class="avatars">${[...new Set([...AVATARS, ...((data.profiles.find(x => x.id === d.id) || {}).stickers || [])])].map(a => `<button class="${a === d.avatar ? 'on' : ''}" data-act="pickAvatar" data-a="${a}">${a}</button>`).join('')}</div>
   <label class="check" style="margin-top:16px"><input type="checkbox" id="readHe" ${d.readHe ? 'checked' : ''}> 🔈 להקריא את ההוראות בעברית</label>
+  <label class="check"><input type="checkbox" id="chOn" ${d.chOn ? 'checked' : ''}> 🔥 מצב אתגר – יורדים ${CH_PENALTY} 🪙 על יום בלי תרגול (עם יום אילוצים אחד בשבוע)</label>
   ${canSpeak && !heVoice ? '<p class="hint">ייתכן שבמכשיר הזה אין קול עברי, ואז ההקראה בעברית לא תישמע.</p>' : ''}
   <button class="btn primary wide" data-act="saveProfile">💾 שמירה</button>
   ${d.id && data.profiles.length > 1 ? `<button class="btn ghost danger wide" data-act="delProfile">${view.confirmDel ? 'בטוח? כל המילים וההתקדמות יימחקו. ללחוץ שוב' : '🗑️ מחיקת הפרופיל'}</button>` : ''}`;
 };
+
+V.settle = () => {
+  const p = cur();
+  const days = pendingMissed(p);
+  if (!days.length) return '';
+  const d = days[0];
+  const capped = penaltiesInRowBefore(p, d) >= CH_MAX_DAYS;
+  const free = excuseFree(p, d);
+  return `
+  ${topBar(p)}
+  <div class="qcard">
+    <div class="bigemoji">🔥</div>
+    <p class="prompt">לא היה תרגול ב${dayLabel(d)}</p>
+    ${capped ? `<p>כבר ירדו ${CH_MAX_DAYS} ימים ברצף, אז על היום הזה לא יורדות מטבעות. מתחילים מחדש! 💪</p>
+      <button class="btn primary wide" data-act="settle" data-x="0">המשך</button>`
+    : free ? `<p>מה קרה?</p>
+      <button class="btn primary wide" data-act="settle" data-x="1">🛟 היה לי אילוץ (יום האילוצים של השבוע)</button>
+      <button class="btn wide" data-act="settle" data-x="0">קיבלתי, ירדו לי ${CH_PENALTY} 🪙</button>`
+    : `<p>יום האילוצים של אותו שבוע כבר נוצל, אז יורדים ${CH_PENALTY} 🪙.</p>
+      <button class="btn primary wide" data-act="settle" data-x="0">הבנתי</button>`}
+    ${days.length > 1 ? `<p class="mini">עוד ${days.length - 1} ${days.length - 1 === 1 ? 'יום' : 'ימים'} לבדוק אחרי זה</p>` : ''}
+  </div>`;
+};
+AFTER.settle = () => { if (!pendingMissed(cur()).length) go('home', { pid: view.pid }); };
 
 V.home = () => {
   const p = cur();
@@ -236,6 +317,7 @@ V.home = () => {
     <div class="stat"><b>🔥 ${streakNow(p)}</b><span>ימים ברצף</span></div>
     <div class="stat"><b>⭐ ${knownCount(p)}</b><span>מילים שלמדתי</span></div>
   </div>
+  ${challengeNotice(p)}
   <button class="btn primary wide" data-act="newList">➕ רשימת מילים חדשה</button>
   <h2>הרשימות שלי</h2>
   ${lists.length ? `<div class="lists">${lists.map(l => {
@@ -295,6 +377,17 @@ V.editList = () => {
     <button class="btn wide" data-act="parsePaste">⬇️ הוספה לרשימה</button>`}
   <button class="btn primary wide" data-act="saveList">💾 שמירת הרשימה</button>`;
 };
+function challengeNotice(p) {
+  if (!p.challenge || !p.challenge.on) return '';
+  const t = dayStr();
+  const done = p.streak.last === t && !p.challenge.hist.some(h => h.d === t);
+  const ex = excuseFree(p, t) ? '🛟 יום אילוצים זמין השבוע' : '🛟 יום האילוצים של השבוע נוצל';
+  return done
+    ? `<div class="notice good">🔥 מצב אתגר: תרגלת היום ✅ · ${ex}</div>`
+    : `<div class="notice">🔥 מצב אתגר: היום עוד לא תרגלת – אם לא, יירדו ${CH_PENALTY} 🪙<br><span class="mini">${ex}</span></div>`;
+}
+AFTER.home = () => { const p = cur(); if (p && pendingMissed(p).length) go('settle', { pid: view.pid }); };
+
 AFTER.editList = () => {
   if (view.focusLast) {
     view.focusLast = false;
@@ -739,6 +832,7 @@ function kidCard(p) {
       <div class="stat"><b>🪙 ${p.coins}</b><span>מטבעות</span></div>
     </div>
     <p>השבוע: <b>${wk.length}</b> סשנים${acc != null ? ` · <b>${acc}%</b> נכון כבר בפעם הראשונה` : ''}</p>
+    ${p.challenge && p.challenge.on ? (() => { const c = chWeekSummary(p); return `<p class="mini">🔥 מצב אתגר · השבוע: ${c.pen} קנסות, ${c.exc} ימי אילוצים</p>`; })() : ''}
     ${modes.length ? `<div class="chips">${modes.map(([m, n]) => `<span class="chip">${MODE_NAMES[m]} ×${n}</span>`).join('')}</div>` : ''}
     ${hard.length ? `<p class="mini">מילים לחזק:</p><div class="chips" dir="ltr">${hard.map(([k, v]) => `<span class="chip">${esc(k)} <small class="bad">✗${v.w}</small></span>`).join('')}</div>` : '<p class="mini">אין עדיין מילים שצריך לחזק 👍</p>'}
   </div>`;
@@ -758,7 +852,7 @@ V.parent = () => {
 };
 
 /* ---------- actions ---------- */
-const BACK = { avatarPick: 'home', manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
+const BACK = { settle: 'profiles', avatarPick: 'home', manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
 const A = {
 
   account() { go('account', { from: view.name }); },
@@ -808,15 +902,28 @@ const A = {
     go(BACK[view.name] || 'profiles', { pid: view.pid, lid: view.lid });
   },
   openProfile(el) { go('home', { pid: el.dataset.id }); },
+  settle(el) {
+    const p = cur(); const days = pendingMissed(p); if (!days.length) return go('home', { pid: view.pid });
+    const before = p.coins;
+    settleDay(p, days[0], el.dataset.x === '1');
+    save();
+    if (p.coins < before) toast(`ירדו ${before - p.coins} 🪙 – מחר מתרגלים! 💪`);
+    else if (el.dataset.x === '1') toast('🛟 יום אילוצים נרשם – הרצף נשמר');
+    if (pendingMissed(p).length) render(); else go('home', { pid: view.pid });
+  },
   manage() { go('manage'); },
-  editProfile(el) { const p = data.profiles.find(x => x.id === el.dataset.id); go('profileEdit', { draft: { id: p.id, name: p.name, avatar: p.avatar, readHe: !!p.readHe } }); },
-  addProfile() { go('profileEdit', { draft: { id: null, name: '', avatar: pick(AVATARS), readHe: false } }); },
+  editProfile(el) { const p = data.profiles.find(x => x.id === el.dataset.id); go('profileEdit', { draft: { id: p.id, name: p.name, avatar: p.avatar, readHe: !!p.readHe, chOn: !!(p.challenge && p.challenge.on) } }); },
+  addProfile() { go('profileEdit', { draft: { id: null, name: '', avatar: pick(AVATARS), readHe: false, chOn: false } }); },
   pickAvatar(el) { view.draft.avatar = el.dataset.a; render(); },
   saveProfile() {
     const d = view.draft, name = (d.name || '').trim();
     if (!name) return toast('צריך לכתוב שם');
-    if (d.id) { const p = data.profiles.find(x => x.id === d.id); p.name = name; p.avatar = d.avatar; p.readHe = !!d.readHe; }
-    else data.profiles.push(mkProfile(name, d.avatar, !!d.readHe));
+    if (d.id) {
+      const p = data.profiles.find(x => x.id === d.id); p.name = name; p.avatar = d.avatar; p.readHe = !!d.readHe;
+      if (d.chOn && !p.challenge.on) { p.challenge.on = true; p.challenge.settled = yesterdayStr(); }   // מתחיל מהיום, בלי קנסות על העבר
+      if (!d.chOn) p.challenge.on = false;
+    }
+    else { const np = mkProfile(name, d.avatar, !!d.readHe); if (d.chOn) np.challenge = { on: true, settled: yesterdayStr(), hist: [] }; data.profiles.push(np); }
     save(); go('manage');
   },
   delProfile() {
@@ -964,6 +1071,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'onlyNew') view.onlyNew = e.target.checked;
   if (e.target.id === 'readHe' && view.draft) view.draft.readHe = e.target.checked;
+  if (e.target.id === 'chOn' && view.draft) view.draft.chOn = e.target.checked;
   if (e.target.id === 'photoInput') { handlePhoto(e.target.files && e.target.files[0]); e.target.value = ''; }
 });
 document.addEventListener('keydown', e => {
