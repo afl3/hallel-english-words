@@ -65,17 +65,19 @@ let enVoice = null, heVoice = null;
 // דירוג קולות: מעדיפים קולות "טבעיים"/משופרים ומבטא אמריקאי, ומרחיקים קולות משעשעים/רובוטיים
 const VOICE_KEY = 'hillel-words-voice';   // בחירה לכל מכשיר בנפרד (הקולות שונים בכל מכשיר)
 const NOVELTY = /\b(Albert|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox|Fred|Junior|Ralph|Grandma|Grandpa|Rocko|Shelley|Sandy|Flo|Eddy|Reed|Kathy)\b/i;
+// במכשירים בעברית אפל מתרגמת את שמות הקולות – אותם קולות משעשעים בשמות עבריים
+const NOVELTY_HE = /(אוף|אלברט|בוינג|בועות|ג׳וניור|ג'וניור|התנודדות|זארווקס|חדשות טובות|חדשות רעות|טרינואה|לחישה|ליצן|סופרסטאר|עוגב|פעמונים|פרד|צ׳לו|צ'לו|קאת׳י|קאת'י|ראלף|סבתא|סבא|אדי|פלו|ריד|רוקו|שלי|סנדי)/;
 function voiceScore(v) {
   if (!/^en[-_]/i.test(v.lang)) return -1;
   let sc = 0;
   if (/en[-_]US/i.test(v.lang)) sc += 30; else if (/en[-_](GB|AU|IE|CA|NZ)/i.test(v.lang)) sc += 15;
   if (/natural|neural|online/i.test(v.name)) sc += 50;
-  if (/premium/i.test(v.name)) sc += 45;
-  if (/enhanced/i.test(v.name)) sc += 35;
+  if (/premium|פרימיום/i.test(v.name)) sc += 45;
+  if (/enhanced|משופר|מתקדם/i.test(v.name)) sc += 35;
   if (/^Google/i.test(v.name)) sc += 30;
-  if (/Samantha|Ava|Zoe|Allison|Susan|Evan|Nathan|Aria|Jenny|Guy|Michelle|Nicky/i.test(v.name)) sc += 10;
+  if (/Samantha|Ava|Zoe|Allison|Susan|Evan|Nathan|Aria|Jenny|Guy|Michelle|Nicky|סמנתה|אווה|זואי|אליסון|סוזן|אוון|נתן/i.test(v.name)) sc += 10;
   if (v.localService === false) sc += 5;
-  if (NOVELTY.test(v.name)) sc -= 100;
+  if (NOVELTY.test(v.name) || NOVELTY_HE.test(v.name.split('(')[0].trim())) sc -= 100;
   return sc;
 }
 const enVoices = () => canSpeak ? speechSynthesis.getVoices().filter(v => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)) : [];
