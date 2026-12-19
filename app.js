@@ -223,6 +223,7 @@ function chWeekSummary(p) {
 let view = { name: 'profiles' };
 const BUSY = ['session', 'editList', 'profileEdit'];
 function go(name, params = {}) {
+  if (view.name === 'hatch' && name !== 'hatch' && typeof stopRoll === 'function') stopRoll();
   view = { ...params, name }; render(); window.scrollTo(0, 0);
   if (!BUSY.includes(name) && typeof pendingPull !== 'undefined' && pendingPull) pull();
 }
@@ -708,6 +709,85 @@ function markHeard() {
   const b = document.getElementById('saidBtn'); if (b) { b.disabled = false; const h = b.nextElementSibling; if (h && h.classList.contains('mini')) h.remove(); }
 }
 
+
+/* ---------- 🥚 ביצת הפתעה: חשיפת מדבקה חדשה ---------- */
+function ac() {
+  try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === 'suspended') actx.resume(); return actx; }
+  catch (e) { return null; }
+}
+let noiseBuf = null;
+function noise() {
+  const a = ac(); if (!a) return null;
+  if (!noiseBuf) { noiseBuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const src = a.createBufferSource(); src.buffer = noiseBuf; return src;
+}
+function burst(freq, type, dur, vol, q = 1) {
+  const a = ac(), src = noise(); if (!a || !src) return;
+  const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+  const g = a.createGain(), t = a.currentTime;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(a.destination); src.start(t); src.stop(t + dur + 0.05);
+}
+function drumHit(vol) {
+  burst(1800, 'bandpass', 0.09, vol, 0.7);                       // שירה של תוף סנר
+  const a = ac(); if (!a) return;
+  const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+  o.type = 'triangle'; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(120, t + 0.08);
+  g.gain.setValueAtTime(vol * 0.6, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + 0.12);
+}
+const sfxCrack = lvl => { burst(3200, 'bandpass', 0.05, 0.5, 2); setTimeout(() => burst(2400, 'bandpass', 0.06, 0.35 + lvl * 0.1, 2), 40); };
+const sfxCrash = () => { burst(5000, 'highpass', 1.6, 0.35); burst(300, 'lowpass', 0.4, 0.5); };
+const sfxFanfare = () => setTimeout(() => tone([523, 659, 784, 1047, 1319], 0.16), 120);
+const buzz = pat => { try { navigator.vibrate && navigator.vibrate(pat); } catch (e) { /* ignore */ } };
+let rollTimer = null;
+function stopRoll() { clearTimeout(rollTimer); rollTimer = null; }
+function startRoll() {
+  stopRoll();
+  const tick = () => {
+    if (view.name !== 'hatch' || view.taps >= 3) return stopRoll();
+    drumHit(0.10 + 0.07 * view.taps);
+    rollTimer = setTimeout(tick, [150, 95, 55][view.taps] || 55);
+  };
+  tick();
+}
+const HATCH_TITLES = ['לוחצים על הביצה! 👆', 'היא זזה... עוד! 👀', 'עוד פעם אחת!! 😮'];
+const CRACKS = ['', '<path d="M62 52 L74 72 L63 86 L77 104"/>', '<path d="M62 52 L74 72 L63 86 L77 104"/><path d="M104 78 L94 96 L107 110 L96 130 L104 142"/>'];
+V.hatch = () => {
+  const done = view.taps >= 3;
+  if (done) return `
+  <div class="hatch done">
+    <div class="shells" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i style="--a:${i * 36 + rand(20)}deg;--d:${110 + rand(90)}px;--r:${rand(540) - 270}deg"></i>`).join('')}</div>
+    <div class="newsticker">${view.got}</div>
+    <h2>מדבקה חדשה! 🎉</h2>
+    <button class="btn primary wide" data-act="useAvatar" data-a="${view.got}">${view.got} להפוך לדמות שלי</button>
+    <button class="btn wide" data-act="hatchAlbum">🎁 לאלבום המדבקות</button>
+  </div>`;
+  return `
+  <div class="hatch">
+    <button class="skip" data-act="hatchSkip">דלג ⏭</button>
+    <p class="hatch-title">${HATCH_TITLES[view.taps]}</p>
+    <button class="egg lvl${view.taps}" data-act="hatchTap" aria-label="לפתוח את הביצה">
+      <svg class="cracks" viewBox="0 0 160 210" aria-hidden="true">${CRACKS[view.taps]}</svg>
+    </button>
+    <div class="taps">${[0, 1, 2].map(i => `<i class="${i < view.taps ? 'on' : ''}"></i>`).join('')}</div>
+  </div>`;
+};
+AFTER.hatch = () => {
+  if (view.taps >= 3) {
+    const box = document.querySelector('.hatch.done'); if (!box) return;
+    const colors = ['#ff8a65', '#6cc4f0', '#ffd166', '#62d2a2', '#b39ddb', '#ff6b9a'];
+    for (let i = 0; i < 60; i++) {
+      const c = document.createElement('span'); c.className = 'confetti';
+      c.style.cssText = `left:${rand(100)}%;background:${pick(colors)};--x:${rand(160) - 80}px;--r:${rand(720)}deg;animation-delay:${rand(400)}ms;animation-duration:${1400 + rand(1200)}ms`;
+      box.appendChild(c);
+    }
+    return;
+  }
+  if (!rollTimer) startRoll();
+  const p = cur(); if (p && p.readHe) speakSeq([[HATCH_TITLES[view.taps].replace(/[^\u0590-\u05FF\s!.]/g, ''), 'he']]);
+};
+
 /* ---------- account / parent ---------- */
 let parentUnlocked = false;
 const daysAgoText = t => {
@@ -852,7 +932,7 @@ V.parent = () => {
 };
 
 /* ---------- actions ---------- */
-const BACK = { settle: 'profiles', avatarPick: 'home', manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
+const BACK = { hatch: 'stickers', settle: 'profiles', avatarPick: 'home', manage: 'profiles', profileEdit: 'manage', home: 'profiles', editList: null, list: 'home', stickers: 'home', summary: 'list' };
 const A = {
 
   account() { go('account', { from: view.name }); },
@@ -1021,6 +1101,7 @@ const A = {
     const p = cur(); const a = el.dataset.a;
     if (!a || (!p.stickers.includes(a) && !AVATARS.includes(a))) return;
     p.avatar = a; save(); toast(`${a} זו הדמות החדשה שלך!`);
+    if (view.name === 'hatch') return go('stickers', { pid: view.pid, lid: view.lid, from: view.from, got: a });
     if (view.name === 'avatarPick') go('home', { pid: view.pid }); else render();
   },
   pickMe() { go('avatarPick', { pid: view.pid }); },
@@ -1030,8 +1111,17 @@ const A = {
     if (p.coins < price || !left.length) return;
     const got = pick(left);
     p.coins -= price; p.stickers.push(got); save();
-    soundGood(); go('stickers', { pid: view.pid, lid: view.lid, from: view.from, got });
-  }
+    go('hatch', { pid: view.pid, lid: view.lid, from: view.from, got, taps: 0 });
+  },
+  hatchTap() {
+    if (view.name !== 'hatch' || view.taps >= 3) return;
+    view.taps++;
+    if (view.taps < 3) { sfxCrack(view.taps); buzz(25 * view.taps); }
+    else { stopRoll(); sfxCrash(); sfxFanfare(); buzz([60, 40, 140]); }
+    render();
+  },
+  hatchSkip() { stopRoll(); view.taps = 3; sfxFanfare(); render(); },
+  hatchAlbum() { go('stickers', { pid: view.pid, lid: view.lid, from: view.from, got: view.got }); }
 };
 
 function parseLine(line) {
