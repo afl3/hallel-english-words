@@ -221,3 +221,12 @@ a.btn.primary{color:#fff}
 .vrow{display:flex;gap:8px;align-items:center}
 .vrow select{flex:1;min-width:0;font-size:15px}
 .wr .icon{width:36px;height:36px}
+
+/* 🚀 החללית המשפחתית (משותפת עם לוח הכפל) */
+.goal{margin-top:16px;align-items:stretch;text-align:right;gap:8px;background:linear-gradient(160deg,#fff4e6,#efe9ff)}
+.goal.full{outline:3px solid var(--lemon)}
+.goalhead{display:flex;justify-content:space-between;align-items:center;font-size:18px}
+.fuelbar{position:relative;height:22px;border-radius:99px;background:#f3ebe4;margin:6px 0 4px}
+.fuelbar i{position:absolute;right:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(270deg,#ff9f43,var(--lemon))}
+.fuelbar .rk{position:absolute;top:-7px;font-size:26px;transform:scaleX(-1) rotate(45deg)}
+.goalmini{text-align:center}

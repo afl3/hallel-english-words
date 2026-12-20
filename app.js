@@ -232,6 +232,43 @@ function autoSettle(p) {
   return changed;
 }
 const challengeReady = () => !sb || !user || otherFresh || Date.now() - BOOT > 8000;
+
+/* ---------- 🚀 החללית המשפחתית (משותפת עם אפליקציית לוח הכפל) ---------- */
+// היעד והפרס נקבעים במסך ההורה של אפליקציית לוח הכפל. כאן רק מציגים, וכל תשובה נכונה בשתי האפליקציות = ליטר דלק
+function kefelGoal() {
+  let best = data.kgoal || null;
+  try { const o = JSON.parse(localStorage.getItem(OTHER_KEY)); const f = o && o.family; if (f && f.goal && (!best || (f.goalAt || 0) > (best.goalAt || 0))) best = { goal: f.goal, goalAt: f.goalAt || 0 }; } catch (e) { /* ignore */ }
+  return best && best.goal;
+}
+function kefelLogs(name) {
+  const seen = new Map();
+  try { const o = JSON.parse(localStorage.getItem(OTHER_KEY)); ((o && o.profiles) || []).filter(q => q.name === name).forEach(q => (q.log || []).forEach(x => x && x.t && seen.set(x.t, x))); } catch (e) { /* ignore */ }
+  ((((data && data.other) || {})[name] || {}).log || []).forEach(x => { if (x && x.t && !seen.has(x.t)) seen.set(x.t, x); });
+  return [...seen.values()];
+}
+function goalState() {
+  const g = kefelGoal(); if (!g || !g.start) return null;
+  const end = addDays(g.start, g.days), s0 = parseDay(g.start).getTime(), e0 = parseDay(end).getTime();
+  const sumIn = logs => logs.filter(x => x.t >= s0 && x.t < e0).reduce((a, x) => a + (x.first || 0), 0);
+  const per = {}; let total = 0;
+  data.profiles.forEach(p => { const v = sumIn(p.log || []) + sumIn(kefelLogs(p.name)); per[p.id] = v; total += v; });
+  const t = dayStr();
+  return { g, total, per, pct: Math.min(100, Math.round(total / g.target * 100)), done: total >= g.target, over: t >= end, daysLeft: Math.max(0, Math.round((parseDay(end) - parseDay(t)) / 864e5)) };
+}
+function goalCard() {
+  const st = goalState(); if (!st) return '';
+  const { g, total, pct, done, over, daysLeft } = st;
+  return `<div class="card goal ${done ? 'full' : ''}">
+    <div class="goalhead"><b>🚀 החללית המשפחתית</b><span class="mini">${done ? '' : over ? 'הזמן נגמר' : daysLeft === 1 ? 'יום אחרון!' : `עוד ${daysLeft} ימים`}</span></div>
+    <div class="fuelbar"><i style="width:${pct}%"></i><span class="rk" style="right:calc(${pct}% - 14px)">🚀</span></div>
+    <b>⛽ ${total} / ${g.target} ליטר דלק</b>
+    <span class="mini">${done ? `🎉 החללית מלאה! הפרס: <b>${esc(g.prize)}</b>` : over ? `הגעתם ל-${total}. ההורים יכולים להתחיל סבב חדש באפליקציית לוח הכפל` : `כל תשובה נכונה – במילים וגם בלוח הכפל – היא ליטר דלק. כשהחללית מתמלאת: <b>${esc(g.prize)}</b>`}</span>
+  </div>`;
+}
+function goalMini(p) {
+  const st = goalState(); if (!st || (st.over && !st.done)) return '';
+  return `<div class="notice goalmini">🚀 החללית המשפחתית: ⛽ ${st.total}/${st.g.target}${st.done ? ' · 🎉 מלאה!' : ''} · אני תרמתי ${st.per[p.id] || 0} ליטר</div>`;
+}
 // הימים שפוספסו ועוד לא טופלו (לפי הסדר)
 function pendingMissed(p) {
   const ch = p.challenge;
@@ -312,6 +349,7 @@ V.profiles = () => `
         <span class="mini">🪙 ${p.coins} · 🔥 ${streakNow(p)} · ⭐ ${knownCount(p)}</span>
       </button>`).join('')}
   </div>
+  ${goalCard()}
   <div class="row center">
     <button class="btn ghost" data-act="manage">✏️ עריכת הילדים</button>
     <button class="btn ghost" data-act="parent">👨‍👩‍👧 מסך הורה</button>
@@ -378,6 +416,7 @@ V.home = () => {
     <div class="stat"><b>⭐ ${knownCount(p)}</b><span>מילים שלמדתי</span></div>
   </div>
   ${challengeNotice(p)}
+  ${goalMini(p)}
   <button class="btn primary wide" data-act="newList">➕ רשימת מילים חדשה</button>
   <h2>הרשימות שלי</h2>
   ${lists.length ? `<div class="lists">${lists.map(l => {
@@ -1388,9 +1427,11 @@ async function pull(manual = false) {
       const { data: kk, error: e3 } = await sb.from('kefel_kids').select('name:data->>name,log:data->log,challenge:data->challenge').eq('deleted', false);
       if (!e3 && kk) {
         data.other = {};
-        kk.forEach(k => { if (k.name) data.other[k.name] = { log: (k.log || []).map(x => ({ t: x.t })).slice(-120), challenge: { hist: ((k.challenge || {}).hist || []).slice(-60) } }; });
+        kk.forEach(k => { if (k.name) data.other[k.name] = { log: (k.log || []).map(x => ({ t: x.t, first: x.first || 0 })).slice(-300), challenge: { hist: ((k.challenge || {}).hist || []).slice(-60) } }; });
         otherCache.map = null;
       }
+      const { data: kf } = await sb.from('kefel_family').select('settings').maybeSingle();
+      if (kf && kf.settings && kf.settings.goal) data.kgoal = { goal: kf.settings.goal, goalAt: kf.settings.goalAt || 0 };
     } catch (e) { /* אפליקציית הכפל לא חובה */ }
     otherFresh = true;
     if (BUSY.includes(view.name)) { pendingPull = true; setSync('ok'); return; }
