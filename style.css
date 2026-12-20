@@ -230,3 +230,61 @@ a.btn.primary{color:#fff}
 .fuelbar i{position:absolute;right:0;top:0;bottom:0;border-radius:99px;background:linear-gradient(270deg,#ff9f43,var(--lemon))}
 .fuelbar .rk{position:absolute;top:-7px;font-size:26px;transform:scaleX(-1) rotate(45deg)}
 .goalmini{text-align:center}
+
+/* 🐣 מצב צעיר */
+.m5{background:#4fc3a1} .m6{background:#f78fb3} .m7{background:#7e9cf5} .m8{background:#f6a04d}
+.letterhome{flex-direction:row;justify-content:flex-start;gap:14px;text-align:right;background:linear-gradient(135deg,#fff3c4,#ffe0ec);margin:6px 0 4px}
+.letterhome .lh-l{font-size:46px;font-weight:800;font-family:Arial,Helvetica,sans-serif;color:var(--coral-d);min-width:90px;text-align:center}
+.letterhome b{display:block;font-size:19px}
+.packs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:18px}
+.pack{gap:4px}
+.pack .pk-e{font-size:44px;line-height:1.1}
+.pack b{font-size:18px}
+.pack.locked{opacity:.55;background:#f7f1ec}
+.wemoji{font-size:26px}
+.pic{font-size:52px;line-height:1.1;display:inline-block}
+.pic.big{font-size:110px}
+.pic.txt{font-size:24px;font-weight:800;color:var(--ink);line-height:1.3}
+.pic.txt.big{font-size:40px}
+.whatpic{margin:4px 0 8px}
+.picopts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+.picopt{background:#fff8f3;border:3px solid var(--line);border-radius:22px;padding:14px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;min-height:112px;justify-content:center}
+.picopt small{color:var(--soft);font-size:14px}
+.picopt.right{background:#dff6ea;border-color:var(--good)}
+.picopt.wrong{background:#fde4e4;border-color:var(--bad)}
+.picopt:active{transform:scale(.97)}
+.btn.rec{background:#ffe3ec}
+.btn.rec.on{background:var(--bad);color:#fff;animation:recpulse 1s ease-in-out infinite}
+@keyframes recpulse{50%{transform:scale(1.03)}}
+.memgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:10px;margin-top:12px}
+.mcard{aspect-ratio:3/4;border-radius:18px;background:linear-gradient(135deg,#7e9cf5,#b39ddb);box-shadow:var(--shadow);display:flex;align-items:center;justify-content:center;transition:transform .25s}
+.mcard .back{font-size:34px;filter:grayscale(.2)}
+.mcard.up{background:#fff;transform:rotateY(0)}
+.mcard.m{background:#dff6ea;opacity:.85}
+.mcard .pic{font-size:44px}
+.mcard .pic.txt{font-size:18px}
+.lettercard{padding-top:12px}
+.lprint{display:flex;justify-content:center;gap:28px;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:110px;line-height:1;color:var(--ink)}
+.lhand{width:100%;max-width:320px;height:auto;margin:4px auto 0;display:block}
+.lhand text{font-family:'Andika',Arial,sans-serif;font-size:130px;fill:transparent;stroke:var(--coral-d);stroke-width:3;stroke-dasharray:1200;stroke-dashoffset:1200}
+.lhand text.draw{animation:ldraw 2.8s ease forwards}
+@keyframes ldraw{75%{stroke-dashoffset:0;fill:transparent}100%{stroke-dashoffset:0;fill:#ff8a65}}
+.lwords{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.lword{background:#fff8f3;border-radius:18px;padding:10px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.lword b{font-size:22px}
+.lword b u{color:var(--coral-d);text-decoration-thickness:3px}
+.lword small{color:var(--soft)}
+.kb{background:#fff;border-radius:18px;box-shadow:var(--shadow);padding:10px 6px;margin:10px 0}
+.kbrow{display:flex;justify-content:center;gap:4px;margin:4px 0}
+.kbrow:nth-child(2){padding:0 4%}
+.kbrow:nth-child(3){padding:0 12%}
+.kbk{flex:1;max-width:44px;height:44px;border-radius:9px;background:#f3ebe4;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:17px;box-shadow:0 3px 0 #ddd0c4}
+.kbk.hl{background:var(--lemon);box-shadow:0 3px 0 #e0b040;animation:kbglow 1.4s ease-in-out infinite}
+.kbk.ok{background:var(--mint);color:#fff}
+.kbk.bad{background:var(--bad);color:#fff;animation:shake .3s}
+@keyframes kbglow{50%{transform:translateY(-3px) scale(1.08)}}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+.kbtarget{font-family:Arial,Helvetica,sans-serif;font-size:96px;font-weight:800;line-height:1;margin:6px 0}
+.kbtarget small{font-size:48px;margin-inline-start:14px;color:var(--soft)}
+.chip.on{background:var(--lemon)}
+.kidset summary{font-size:17px}

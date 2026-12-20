@@ -161,7 +161,11 @@ function save() {
 persist();
 
 const cur = () => data.profiles.find(p => p.id === view.pid);
-const curList = () => { const p = cur(); return p && p.lists.find(l => l.id === view.lid); };
+const curList = () => {
+  const p = cur(); if (!p) return null;
+  if (String(view.lid || '').startsWith('pack:') && typeof packById === 'function') return packById(view.lid);
+  return p.lists.find(l => l.id === view.lid);
+};
 const isKnown = (p, en) => {
   const st = p.stats[norm(en)];
   if (!st || (st.s || 0) < KNOWN_AT) return false;
@@ -320,6 +324,7 @@ let view = { name: 'profiles' };
 const BUSY = ['session', 'editList', 'profileEdit'];
 function go(name, params = {}) {
   if (view.name === 'hatch' && name !== 'hatch' && typeof stopRoll === 'function') stopRoll();
+  if (typeof youngLeave === 'function') youngLeave(name);
   view = { ...params, name }; render(); window.scrollTo(0, 0);
   if (!BUSY.includes(name) && typeof pendingPull !== 'undefined' && pendingPull) pull();
 }
@@ -417,6 +422,7 @@ V.home = () => {
   </div>
   ${challengeNotice(p)}
   ${goalMini(p)}
+  ${typeof youngHome === 'function' ? youngHome(p) : ''}
   <button class="btn primary wide" data-act="newList">➕ רשימת מילים חדשה</button>
   <h2>הרשימות שלי</h2>
   ${lists.length ? `<div class="lists">${lists.map(l => {
@@ -505,13 +511,14 @@ V.list = () => {
   const p = cur(), l = curList();
   return `
   ${topBar(p)}
-  <h2>${esc(l.name)}</h2>
+  <h2>${l.pack ? l.e + ' ' : ''}${esc(l.name)}</h2>
   <p class="mini" style="margin-top:-6px">מה מתרגלים?</p>
   <div class="modes">
+    ${typeof modeButtons === 'function' ? modeButtons(p) : `
     <button class="mode m1" data-act="start" data-mode="dictation"><span>✍️</span><b>הכתבה</b><small>שומעים וכותבים</small></button>
     <button class="mode m2" data-act="start" data-mode="spelling"><span>🔤</span><b>איות</b><small>מרכיבים את המילה</small></button>
     <button class="mode m3" data-act="start" data-mode="meanings"><span>📖</span><b>פירושי מילים</b><small>מה המילה אומרת?</small></button>
-    <button class="mode m4" data-act="start" data-mode="pronunciation"><span>🗣️</span><b>הגייה</b><small>שומעים ואומרים</small></button>
+    <button class="mode m4" data-act="start" data-mode="pronunciation"><span>🗣️</span><b>הגייה</b><small>שומעים ואומרים</small></button>`}
   </div>
   ${canSpeak ? '' : '<div class="notice">הדפדפן הזה לא יודע להקריא מילים. כדאי לפתוח בכרום או בספארי.</div>'}
   <label class="check"><input type="checkbox" id="onlyNew" ${view.onlyNew ? 'checked' : ''}> רק מילים שעוד לא למדתי</label>
@@ -519,16 +526,17 @@ V.list = () => {
   <ul class="words">
     ${l.words.map(w => `
       <li>
+        ${w.e ? `<span class="wemoji">${w.e}</span>` : ''}
         <span class="en" dir="ltr">${esc(w.en)}</span>
         <span class="he">${esc(w.he)}</span>
         ${isKnown(p, w.en) ? '<span title="למדתי">⭐</span>' : ''}
         <button class="icon" data-act="say" data-text="${esc(w.en)}" aria-label="השמעה">🔊</button>
       </li>`).join('')}
   </ul>
-  <div class="row">
+  ${l.pack ? '' : `<div class="row">
     <button class="btn ghost" data-act="editList">✏️ עריכה</button>
     <button class="btn ghost danger" data-act="delList">${view.confirmDel ? 'בטוח? ללחוץ שוב' : '🗑️ מחיקה'}</button>
-  </div>`;
+  </div>`}`;
 };
 
 /* ---------- session ---------- */
@@ -562,6 +570,7 @@ function buildQuestion(s) {
   const item = s.queue[s.idx];
   const w = item.en;
   const chars = [...w];
+  if (typeof youngQuestion === 'function') { const yq = youngQuestion(s, item); if (yq) return yq; }
   if (s.mode === 'dictation') return { kind: 'dict', typed: '', hint: false };
   if (s.mode === 'pronunciation') return { kind: 'say' };
   if (s.mode === 'meanings') {
@@ -606,7 +615,7 @@ function startSession(mode, words) {
   let pool = (l ? l.words : ws).filter(w => w.he);
   if (pool.length < 4) pool = allWords(p).filter(w => w.he);
   const s = {
-    mode, queue: shuffle(ws).map(w => ({ en: w.en.trim(), he: (w.he || '').trim(), retry: false })),
+    mode, queue: shuffle(ws).map(w => ({ en: w.en.trim(), he: (w.he || '').trim(), e: w.e || '', retry: false })),
     idx: 0, total: ws.length, firstTry: 0, coins: 0, wrong: [], pool, answered: false, ok: null, spoken: -1
   };
   s.q = buildQuestion(s);
@@ -633,8 +642,8 @@ function answer(ok) {
   } else {
     if (!item.retry) { s.queue.push({ ...item, retry: true }); }
     if (!s.wrong.some(x => norm(x.en) === norm(item.en))) s.wrong.push({ en: item.en, he: item.he });
-    soundBad();
-    setTimeout(() => p.readHe ? speakSeq([['כמעט! ככה אומרים:', 'he'], [item.en, 'en']]) : speak(item.en), 350);
+    if (s.q.kind !== 'whatis') soundBad();
+    setTimeout(() => p.readHe ? speakSeq([[s.q.kind === 'whatis' ? 'לא נורא! ככה אומרים:' : 'כמעט! ככה אומרים:', 'he'], [item.en, 'en']]) : speak(item.en), 350);
   }
   save(); render();
 }
@@ -723,11 +732,14 @@ V.session = () => {
       ${speakRow}
       <button class="btn primary wide" id="saidBtn" data-act="said" ${q.heard || !canSpeak ? '' : 'disabled'}>🎤 אמרתי!</button>
       ${q.heard || !canSpeak ? '' : '<p class="mini">קודם מקשיבים 👂</p>'}`;
+  } else if (typeof youngBody === 'function') {
+    body = youngBody(s, item, q, P, speakRow);
   }
 
   let fb = '';
   if (s.answered) {
-    fb = s.ok
+    const yfb = typeof youngFeedback === 'function' ? youngFeedback(s, item, q) : null;
+    fb = yfb ? yfb : s.ok
       ? `<div class="fb good">${pick(PRAISE)} +${s.gain} 🪙${s.learnedNow ? `<span class="learned">⭐ המילה נלמדה! +${COIN_LEARNED} 🪙</span>` : ''}</div>`
       : `<div class="fb bad">כמעט! ככה כותבים:
            <span class="correctword">${q.kind === 'dict' ? diffHtml(q.typed, item.en) : q.kind === 'build' ? diffHtml(builtWord(q), item.en) : esc(q.kind === 'mean' && q.dirEnHe ? item.he : item.en)}</span>
@@ -750,7 +762,8 @@ AFTER.session = () => {
     s.spoken = s.idx;
     const needs = s.mode !== 'meanings' || s.q.dirEnHe;
     const onHeard = s.q.kind === 'say' ? markHeard : null;
-    if (cur().readHe) speakSeq([[s.promptText, 'he'], needs ? [item.en, 'en', onHeard] : [item.he, 'he']]);
+    if (typeof youngSpeak === 'function' && youngSpeak(s, item, cur())) { /* נאמר במשחק של הצעירים */ }
+    else if (cur().readHe) speakSeq([[s.promptText, 'he'], needs ? [item.en, 'en', onHeard] : [item.he, 'he']]);
     else if (needs) speak(item.en, false, onHeard);
   }
   const ans = document.getElementById('ans');
@@ -766,7 +779,7 @@ function nextStreakHint(p) {
 }
 V.summary = () => {
   const p = cur(), s = view.s;
-  const say = s.mode === 'pronunciation';
+  const say = s.mode === 'pronunciation' || s.mode === 'parrot';
   const ratio = s.total ? s.firstTry / s.total : 1;
   const stars = say ? '🌟🌟🌟' : ratio === 1 ? '🌟🌟🌟' : ratio >= 0.7 ? '🌟🌟' : '🌟';
   return `
@@ -1056,6 +1069,7 @@ V.parent = () => {
   <div class="row center"><button class="syncbadge ${syncState}" data-act="account">${syncLabel()}</button></div>
   ${user ? '<button class="btn primary wide" data-act="pairNew">📱 חיבור מכשיר חדש</button>' : '<button class="btn primary wide" data-act="account">☁️ חיבור המכשיר הזה למשפחה</button>'}
   <div class="lists" style="margin-top:12px">${data.profiles.map(kidCard).join('')}</div>
+  ${typeof youngSettings === 'function' ? youngSettings() : ''}
   ${voiceSettings()}
   <div class="row">
     <button class="btn ghost" data-act="changePin">🔑 שינוי קוד הורה</button>
@@ -1200,6 +1214,10 @@ const A = {
     if (view.onlyNew && el.dataset.mode !== 'pronunciation') {
       const fresh = ws.filter(w => !isKnown(p, w.en));
       if (fresh.length) ws = fresh; else toast('כל המילים כבר נלמדו – מתרגלים את כולן ⭐');
+    }
+    if (typeof isYoung === 'function' && isYoung(p)) {
+      if (el.dataset.mode === 'memory') return startMemory(ws);
+      if (ws.length > YOUNG_SESSION) { const fresh = shuffle(ws.filter(w => !isKnown(p, w.en))), old = shuffle(ws.filter(w => isKnown(p, w.en))); ws = [...fresh, ...old].slice(0, YOUNG_SESSION); }
     }
     startSession(el.dataset.mode, ws);
   },
