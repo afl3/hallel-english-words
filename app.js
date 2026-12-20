@@ -198,13 +198,47 @@ const parseDay = d => { const [y, m, dd] = d.split('-').map(Number); return new 
 const addDays = (d, n) => { const x = parseDay(d); x.setDate(x.getDate() + n); return dayStr(x); };
 const weekKey = d => { const x = parseDay(d); x.setDate(x.getDate() - x.getDay()); return dayStr(x); };   // שבוע מתחיל ביום ראשון
 const dayLabel = d => { const x = parseDay(d); return `יום ${HE_DAYS[x.getDay()]} (${x.getDate()}.${x.getMonth() + 1})`; };
-const excuseFree = (p, d) => !p.challenge.hist.some(h => h.t === 'x' && weekKey(h.d) === weekKey(d));
+/* מצב אתגר משותף עם אפליקציית לוח הכפל: תרגול באחת מהן מספיק לשתיהן, וקנס או יום אילוצים נספרים פעם אחת */
+const OTHER_KEY = 'shemi-kefel-v1';
+let otherCache = { at: 0, map: null }, otherFresh = false;
+const BOOT = Date.now();
+function otherOf(p) {
+  if (!otherCache.map || Date.now() - otherCache.at > 3000) {
+    const map = {};
+    const add = q => {
+      if (!q || !q.name) return;
+      const o = map[q.name] || (map[q.name] = { days: new Set(), hist: new Map() });
+      (q.log || []).forEach(x => x && x.t && o.days.add(dayStr(new Date(x.t))));
+      ((q.challenge || {}).hist || []).forEach(h => { if (h && h.d && !o.hist.has(h.d)) o.hist.set(h.d, h.t); });
+    };
+    try { const o = JSON.parse(localStorage.getItem(OTHER_KEY)); ((o && o.profiles) || []).forEach(add); } catch (e) { /* ignore */ }
+    Object.entries((data && data.other) || {}).forEach(([name, q]) => add({ ...q, name }));
+    otherCache = { at: Date.now(), map };
+  }
+  return otherCache.map[p.name] || { days: new Set(), hist: new Map() };
+}
+const excuseFree = (p, d) => !p.challenge.hist.some(h => h.t === 'x' && weekKey(h.d) === weekKey(d))
+  && ![...otherOf(p).hist].some(([dd, t]) => t === 'x' && weekKey(dd) === weekKey(d));
+// ימים שכבר טופלו באפליקציית לוח הכפל נסגרים כאן לבד, בלי קנס נוסף
+function autoSettle(p) {
+  const ch = p.challenge; if (!ch || !ch.on) return false;
+  const oh = otherOf(p).hist; let changed = false;
+  pendingMissed(p).forEach(d => {
+    const t = oh.get(d); if (!t) return;
+    if (t === 'x') { ch.hist.push({ d, t: 'x', via: 'kefel' }); if (p.streak.last === addDays(d, -1)) p.streak.last = d; }
+    else ch.hist.push({ d, t: 'o' });
+    changed = true;
+  });
+  return changed;
+}
+const challengeReady = () => !sb || !user || otherFresh || Date.now() - BOOT > 8000;
 // הימים שפוספסו ועוד לא טופלו (לפי הסדר)
 function pendingMissed(p) {
   const ch = p.challenge;
   if (!ch || !ch.on || !ch.settled) return [];
   const y = yesterdayStr();
   const practiced = new Set((p.log || []).map(x => dayStr(new Date(x.t))));
+  otherOf(p).days.forEach(d => practiced.add(d));
   const handled = new Set(ch.hist.map(h => h.d));
   const out = [];
   for (let d = addDays(ch.settled, 1); d <= y && out.length < 400; d = addDays(d, 1)) {
@@ -331,7 +365,7 @@ V.settle = () => {
     ${days.length > 1 ? `<p class="mini">עוד ${days.length - 1} ${days.length - 1 === 1 ? 'יום' : 'ימים'} לבדוק אחרי זה</p>` : ''}
   </div>`;
 };
-AFTER.settle = () => { if (!pendingMissed(cur()).length) go('home', { pid: view.pid }); };
+AFTER.settle = () => { const p = cur(); if (autoSettle(p)) save(); if (!pendingMissed(p).length) go('home', { pid: view.pid }); };
 
 V.home = () => {
   const p = cur();
@@ -407,13 +441,18 @@ V.editList = () => {
 function challengeNotice(p) {
   if (!p.challenge || !p.challenge.on) return '';
   const t = dayStr();
-  const done = p.streak.last === t && !p.challenge.hist.some(h => h.d === t);
+  const here = p.streak.last === t && !p.challenge.hist.some(h => h.d === t), there = otherOf(p).days.has(t);
+  const done = here || there;
   const ex = excuseFree(p, t) ? '🛟 יום אילוצים זמין השבוע' : '🛟 יום האילוצים של השבוע נוצל';
   return done
-    ? `<div class="notice good">🔥 מצב אתגר: תרגלת היום ✅ · ${ex}</div>`
+    ? `<div class="notice good">🔥 מצב אתגר: תרגלת היום${!here ? ' באפליקציית לוח הכפל' : ''} ✅ · ${ex}<br><span class="mini">מצב האתגר משותף לשתי האפליקציות: תרגול באחת מהן מספיק</span></div>`
     : `<div class="notice">🔥 מצב אתגר: היום עוד לא תרגלת – אם לא, יירדו ${CH_PENALTY} 🪙<br><span class="mini">${ex}</span></div>`;
 }
-AFTER.home = () => { const p = cur(); if (p && pendingMissed(p).length) go('settle', { pid: view.pid }); };
+AFTER.home = () => {
+  const p = cur(); if (!p) return;
+  if (autoSettle(p)) save();
+  if (challengeReady() && pendingMissed(p).length) go('settle', { pid: view.pid });
+};
 
 AFTER.editList = () => {
   if (view.focusLast) {
@@ -1345,6 +1384,15 @@ async function pull(manual = false) {
       sb.from('family').select('settings,updated_at').maybeSingle()
     ]);
     if (e1 || e2) throw (e1 || e2);
+    try {
+      const { data: kk, error: e3 } = await sb.from('kefel_kids').select('name:data->>name,log:data->log,challenge:data->challenge').eq('deleted', false);
+      if (!e3 && kk) {
+        data.other = {};
+        kk.forEach(k => { if (k.name) data.other[k.name] = { log: (k.log || []).map(x => ({ t: x.t })).slice(-120), challenge: { hist: ((k.challenge || {}).hist || []).slice(-60) } }; });
+        otherCache.map = null;
+      }
+    } catch (e) { /* אפליקציית הכפל לא חובה */ }
+    otherFresh = true;
     if (BUSY.includes(view.name)) { pendingPull = true; setSync('ok'); return; }
     mergeRemote(rows || [], fam);
     setSync('ok');
