@@ -45,10 +45,24 @@ const isYoung = p => !!(p && fixYoung(p).young.on);
 data.profiles.forEach(fixYoung);
 
 const packKnown = (p, pk) => pk.words.filter(w => isKnown(p, w.en)).length;
+// חבילה שנפתחה פעם אחת נשארת פתוחה, גם אם אחר כך טעו במילים של החבילה הקודמת (החלטת ליאור, 24.12)
+function openedPacks(p) {
+  const y = fixYoung(p).young;
+  if (!Array.isArray(y.opened)) {
+    // מילוי ראשון: חבילה שכבר שיחקו בה במשחקי הצעירים נחשבת כפתוחה
+    const played = new Set((p.log || []).filter(l => YOUNG_GAMES.includes(l.mode)).map(l => l.list));
+    y.opened = YOUNG_PACKS.filter((pk, i) => i > 0 && played.has(pk.name)).map(pk => pk.id);
+  }
+  return y.opened;
+}
 function packUnlocked(p, i) {
   if (i === 0 || fixYoung(p).young.allPacks) return true;
+  const opened = openedPacks(p), pk = YOUNG_PACKS[i];
+  if (opened.includes(pk.id)) return true;
   const prev = YOUNG_PACKS[i - 1];
-  return packKnown(p, prev) >= Math.ceil(prev.words.length * YOUNG_UNLOCK);
+  if (packKnown(p, prev) < Math.ceil(prev.words.length * YOUNG_UNLOCK)) return false;
+  opened.push(pk.id);   // נשמר בשמירה הבאה (save משווה את כל הפרופיל)
+  return true;
 }
 const emojiOf = w => w.e || (YOUNG_PACKS.flatMap(x => x.words).find(x => norm(x.en) === norm(w.en)) || {}).e || '';
 // תמונה של מילה: אימוג׳י אם יש, אחרת הפירוש בעברית (יגל קורא עברית)
